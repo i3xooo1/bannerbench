@@ -13,6 +13,9 @@ const editor = $('editor');
 const drawing = $('flag');
 const stage = $('drawing-area');
 const mobile = matchMedia('(max-width: 720px), (hover: none) and (pointer: coarse) and (max-height: 540px)');
+const temporarySession = new URLSearchParams(location.search).get('storage') === 'off';
+const temporaryStatus = 'Temporary session · Save a project file to keep changes';
+const deviceStorage = temporarySession ? null : getDeviceStorage();
 const selection = new Set();
 const history = [];
 const future = [];
@@ -36,10 +39,13 @@ let previewPaint = null;
 let colorPreview = null;
 let dragLayer = null;
 
+function getDeviceStorage() {
+  try {return window.localStorage;} catch {return null;}
+}
 const grid = loadGrid();
 function loadGrid() {
   let previous;
-  try {previous=JSON.parse(localStorage.getItem('glavier:grid') || 'null');} catch {return {...gridDefaults};}
+  try {previous=JSON.parse(deviceStorage?.getItem('glavier:grid') || 'null');} catch {return {...gridDefaults};}
   if (!previous) return {...gridDefaults};
   return {
     ...gridDefaults,visible:previous.visible===true,columns:Math.round(num(previous.columns,1,48,6)),
@@ -50,12 +56,12 @@ function loadGrid() {
   };
 }
 function saveGrid() {
-  try {localStorage.setItem('glavier:grid',JSON.stringify(grid));} catch { /* Canvas settings remain available this session. */ }
+  try {deviceStorage?.setItem('glavier:grid',JSON.stringify(grid));} catch { /* Canvas settings remain available this session. */ }
 }
 const colorsRecent = loadRecent();
 function loadRecent() {
   try {
-    const stored=JSON.parse(localStorage.getItem('glavier:recent-colors') || '[]');
+    const stored=JSON.parse(deviceStorage?.getItem('glavier:recent-colors') || '[]');
     return Array.isArray(stored) ? stored.filter((value)=>parsePaint(value)===value && value!=='none').slice(0,8) : [];
   } catch {return [];}
 }
@@ -68,7 +74,7 @@ const basePalettes = {
 const palettes = Object.assign(Object.create(null),basePalettes,loadPalettes());
 function loadPalettes() {
   try {
-    const entries = JSON.parse(localStorage.getItem('glavier:palettes') || '{}');
+    const entries = JSON.parse(deviceStorage?.getItem('glavier:palettes') || '{}');
     return Object.fromEntries(Object.entries(entries).filter(([,list]) => Array.isArray(list) && list.length && list.every((item) => parsePaint(item) === item && item !== 'none')));
   } catch { return {}; }
 }
@@ -120,7 +126,7 @@ function notify(text) {
 function persist() {
   stateVersion++;
   if (!documentLibrary || !currentProject) {
-    $('save-state').textContent = 'Save a project file to keep these changes';
+    $('save-state').textContent = temporarySession ? temporaryStatus : 'Save a project file to keep these changes';
     return;
   }
   const record = {...currentProject,doc:clone(doc),updated:Date.now()};
@@ -445,7 +451,7 @@ function addRecent(value) {
   if (pos!==-1) colorsRecent.splice(pos,1);
   colorsRecent.unshift(value);
   colorsRecent.length=Math.min(8,colorsRecent.length);
-  try {localStorage.setItem('glavier:recent-colors',JSON.stringify(colorsRecent));} catch { /* Colors remain available this session. */ }
+  try {deviceStorage?.setItem('glavier:recent-colors',JSON.stringify(colorsRecent));} catch { /* Colors remain available this session. */ }
 }
 function finishPaint() {
   if (!previewPaint) return;
@@ -1317,10 +1323,14 @@ $('save-palette').addEventListener('click',()=>{
   const title=Object.hasOwn(basePalettes,name)?name+' (custom)':name;
   const colors=[...new Set([doc.background,...doc.layers.flatMap(({colors:layerColors})=>layerColors)])].slice(0,24);
   palettes[title]=colors;
-  try {
-    localStorage.setItem('glavier:palettes',JSON.stringify(Object.fromEntries(Object.entries(palettes).filter(([key])=>!Object.hasOwn(basePalettes,key)))));
-    $('palette-status').textContent='Palette saved in this browser.';
-  } catch { $('palette-status').textContent='Palette available for this session.'; }
+  const status=$('palette-status');
+  status.textContent='Palette available for this session.';
+  if (deviceStorage) {
+    try {
+      deviceStorage.setItem('glavier:palettes',JSON.stringify(Object.fromEntries(Object.entries(palettes).filter(([key])=>!Object.hasOwn(basePalettes,key)))));
+      status.textContent='Palette saved in this browser.';
+    } catch { /* The palette is still available for this session. */ }
+  }
   renderPalettes(title);
 });
 function applyPalette(next,list) {
@@ -1459,7 +1469,10 @@ let projectView=0;
 async function renderProjects() {
   const generation=++projectView;
   const status=$('projects-status');
-  if (!documentLibrary) {status.textContent='Local projects are unavailable. Use Save project to download a file.';return;}
+  if (!documentLibrary) {
+    status.textContent=temporarySession ? 'This is a temporary session. Use Save project to download an editable copy.' : 'Local projects are unavailable. Use Save project to download a file.';
+    return;
+  }
   try {
     await queuedWrite.catch(()=>{});
     const records=(await projectList(documentLibrary)).sort((a,b)=>b.updated-a.updated);
@@ -1500,13 +1513,20 @@ installColorPicker({recent:()=>colorsRecent,preview:(target,paint)=>{
 }});
 syncColorButtons(document);
 showPanel(activePanel,!mobile.matches);
-editor.inert=true;
-$('save-state').textContent='Opening project…';
-try {
-  documentLibrary=await openLibrary();
-  const project=await restoreProject(documentLibrary,doc);
-  activateProject(project);
-} catch {
-  $('save-state').textContent='Use Save project to keep changes';
+if (temporarySession) {
+  document.querySelector('.brand').href='?storage=off';
+  $('save-state').textContent=temporaryStatus;
+  $('save-state').title=temporaryStatus;
   render();
-} finally { editor.inert=false; }
+} else {
+  editor.inert=true;
+  $('save-state').textContent='Opening project…';
+  try {
+    documentLibrary=await openLibrary();
+    const project=await restoreProject(documentLibrary,doc);
+    activateProject(project);
+  } catch {
+    $('save-state').textContent='Use Save project to keep changes';
+    render();
+  } finally { editor.inert=false; }
+}
