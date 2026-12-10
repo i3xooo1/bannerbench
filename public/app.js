@@ -1,15 +1,21 @@
-import { blank, clone, color, dimensions, escapes, field, fields, isField, normalize, num, object, randomFlag, shapes, svg, symbols, templates, uid } from './flags.js';
+import { blank, clone, color, dimensions, escapes, field, fields, isField, normalize, num, object, openingFlag, randomFlag, randomStyles, shapes, svg, symbols, templateRegions, templates, uid } from './flags.js';
 
 const $ = (id) => document.getElementById(id);
 const storageKey = 'bannerbench:v1';
 const projectInput = $('project-input');
 const imageInput = $('image-input');
 const drawing = $('flag');
+const editor = $('editor');
+const mobile = matchMedia('(max-width: 720px)');
 const history = [];
 const future = [];
-let doc = clone(templates[0]);
+const selection = new Set();
+let doc = clone(openingFlag);
 let selected = null;
 let guides = false;
+let snap = false;
+let activePanel = 'templates';
+let activeCategory = 'random';
 let drag = null;
 let messageTimer;
 try {
@@ -20,6 +26,22 @@ try {
 }
 
 const strokes = {
+  layers: 'm2 7 10-5 10 5-10 5-10-5zm0 5 10 5 10-5M2 17l10 5 10-5',
+  globe: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM2 12h20M12 2c4 4 4 16 0 20-4-4-4-16 0-20z',
+  flag: 'M4 22V3c6-4 10 4 16 0v12c-6 4-10-4-16 0',
+  moon: 'M15 3A9 9 0 1 0 20 18a8 8 0 0 1-5-15zM18 5v6m-3-3h6',
+  sun: 'M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2',
+  sail: 'M12 2v15H4L12 2zm2 5 5 10h-5M3 20h18l-2 2H5z',
+  wrench: 'M20.5 3.5 16 8l-3-3-9 9-1 3 3 3 3-1 9-9a5 5 0 0 0 2.5-6.5z',
+  palette: 'M21 11a9 9 0 1 0-9 10h2a2 2 0 0 0 1.6-3.2 1.5 1.5 0 0 1 1.2-2.4H18a3 3 0 0 0 3-3zM7 9h.1M11 6h.1M16 8h.1M6 14h.1',
+  gear: 'M10 3h4l1 3 2 1 3-.5 2 3-2 2v2l2 2-2 3-3-.5-2 1-1 3h-4l-1-3-2-1-3 .5-2-3 2-2v-2l-2-2 2-3L7 7l2-1 1-3zm5 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
+  help: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0zM9 9a3 3 0 1 1 3 3v2m0 3h.01',
+  shuffle: 'M3 5h3c5 0 7 14 12 14h3m-3-3 3 3-3 3M3 19h3c5 0 7-14 12-14h3m-3-3 3 3-3 3',
+  check: 'm5 12 4 4L19 6',
+  magnet: 'M5 4h4v9a3 3 0 0 0 6 0V4h4v9a7 7 0 0 1-14 0V4zm0 4h4m6 0h4',
+  select: 'M5 8v8m14-8v8M8 5h8M8 19h8M3 3h4v4H3zm14 0h4v4h-4zM3 17h4v4H3zm14 0h4v4h-4z',
+  fullscreen: 'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5',
+  shield: 'M12 22C6 19 3 15 3 9V4l9-2 9 2v5c0 6-3 10-9 13zm0-19v17',
   download: 'M12 3v12m-4-4 4 4 4-4M5 15v5h14v-5', undo: 'M9 14 4 9l5-5M4 9h9a6 6 0 0 1 6 6v3',
   redo: 'm15 14 5-5-5-5m5 5h-9a6 6 0 0 0-6 6v3', dice: 'M4 4h16v16H4zM8 8h.01M12 12h.01M16 16h.01',
   plus: 'M12 5v14M5 12h14', layout: 'M4 5h16v14H4zM4 10h16M4 14h16',
@@ -57,7 +79,7 @@ function remember(previous) {
 function edit(update, nextSelection = selected) {
   const previous = clone(doc);
   update();
-  selected = nextSelection;
+  if (nextSelection !== selected) setSelection(nextSelection);
   if (JSON.stringify(previous) !== JSON.stringify(doc)) {
     remember(previous);
     save();
@@ -75,22 +97,41 @@ function replace(next) {
   edit(() => { doc = clone(next); }, null);
 }
 const selectedLayer = () => doc.layers.find(({id}) => id === selected);
+function setSelection(id) {
+  selection.clear();
+  if (id) selection.add(id);
+  selected = id;
+}
+function chooseLayer(id, multi) {
+  if (!multi) setSelection(id);
+  else if (selection.delete(id)) selected = [...selection].at(-1) ?? null;
+  else {
+    selection.add(id);
+    selected = id;
+  }
+}
 function updateDrawing() {
-  drawing.innerHTML = svg(doc, {selected, guides, interactive: true, prefix: 'preview'});
+  drawing.innerHTML = svg(doc, {selected: [...selection], guides, interactive: true, prefix: 'preview'});
   fitDrawing();
 }
 function fitDrawing() {
   const [w, h] = dimensions(doc);
   const area = drawing.parentElement;
   const style = getComputedStyle(area);
-  const available = area.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-  const idealHeight = window.matchMedia('(max-width: 720px)').matches ? 275 : 418;
-  drawing.style.width = `${Math.max(0, Math.min(available * .94, 730, idealHeight * w / h))}px`;
+  const availableWidth = area.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  const availableHeight = area.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+  const zoom = Number($('zoom').value);
+  const fit = Math.max(0, Math.min(availableWidth, availableHeight * w / h));
+  drawing.style.width = `${fit * zoom / 100}px`;
   drawing.style.aspectRatio = `${w} / ${h}`;
 }
 new ResizeObserver(fitDrawing).observe(drawing.parentElement);
 function render() {
-  if (!selectedLayer()) selected = null;
+  const layerIds = new Set(doc.layers.map(({id}) => id));
+  for (const id of selection) {
+    if (!layerIds.has(id)) selection.delete(id);
+  }
+  if (!selectedLayer()) selected = [...selection].at(-1) ?? null;
   const [w, h] = dimensions(doc);
   $('title').value = doc.title;
   $('ratio').value = doc.ratio;
@@ -124,11 +165,11 @@ function renderLayers() {
   [...doc.layers].reverse().forEach((layer) => {
     const item = document.createElement('li');
     item.className = 'layer';
-    item.classList.toggle('active', layer.id === selected);
+    item.classList.toggle('active', selection.has(layer.id));
     const label = document.createElement('button');
     label.className = 'layer-label';
     label.dataset.select = layer.id;
-    label.setAttribute('aria-pressed', String(layer.id === selected));
+    label.setAttribute('aria-pressed', String(selection.has(layer.id)));
     const swatch = document.createElement('span');
     swatch.className = 'swatch';
     swatch.style.setProperty('--swatch', layer.colors[0]);
@@ -168,7 +209,7 @@ $('layers').addEventListener('click', (event) => {
   const button = event.target.closest('button');
   if (!button) return;
   if (button.dataset.select) {
-    selected = button.dataset.select;
+    chooseLayer(button.dataset.select, event.shiftKey || $('multi-select').getAttribute('aria-pressed') === 'true');
     render();
     restoreControl($('layers'), 'data-select', selected);
   } else {
@@ -206,7 +247,7 @@ $('properties').addEventListener('click', (event) => {
     const next = doc.layers[index + 1] || doc.layers[index - 1];
     edit(() => { doc.layers.splice(index, 1); }, next?.id ?? null);
     if (next) restoreControl($('layers'), 'data-select', next.id);
-    else $('all-templates').focus();
+    else document.querySelector('.tool[data-panel="position"]').focus();
   }
 });
 function moveLayer(offset) {
@@ -229,10 +270,36 @@ $('toggle-guides').addEventListener('click', () => {
   $('toggle-guides').setAttribute('aria-pressed', String(guides));
   updateDrawing();
 });
+$('snap').addEventListener('click', () => {
+  snap = !snap;
+  $('snap').setAttribute('aria-pressed', String(snap));
+});
+$('multi-select').addEventListener('click', () => {
+  const button = $('multi-select');
+  const enabled = button.getAttribute('aria-pressed') !== 'true';
+  button.setAttribute('aria-pressed', String(enabled));
+  if (!enabled) {
+    setSelection(selected);
+    render();
+  }
+});
+$('zoom').addEventListener('input', ({target}) => {
+  $('zoom-value').value = target.value + ' %';
+  fitDrawing();
+});
+$('fullscreen').addEventListener('click', async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await $('flag-stage').requestFullscreen();
+  } catch {
+    notify('Fullscreen is unavailable in this browser.');
+  }
+});
 $('undo').addEventListener('click', () => travel(history, future));
 $('redo').addEventListener('click', () => travel(future, history));
 $('new').addEventListener('click', () => replace(blank()));
-$('surprise').addEventListener('click', () => replace(randomFlag()));
+$('surprise').addEventListener('click', generateRandom);
+$('quick-random').addEventListener('click', generateRandom);
 document.addEventListener('keydown', (event) => {
   if (!(event.ctrlKey || event.metaKey) || event.target.closest('input, select, textarea, dialog')) return;
   const key = event.key.toLowerCase();
@@ -247,26 +314,44 @@ drawing.addEventListener('pointerdown', (event) => {
   if (!event.isPrimary || event.button !== 0) return;
   const id = event.target.closest('[data-layer]')?.dataset.layer;
   if (!id) {
-    selected = null;
+    setSelection(null);
     render();
     return;
   }
-  selected = id;
+  const multi = event.shiftKey || $('multi-select').getAttribute('aria-pressed') === 'true';
+  const wasSelected = selection.has(id);
+  if (!multi || !wasSelected) chooseLayer(id, multi);
+  else selected = id;
   const layer = selectedLayer();
+  if (!mobile.matches) showPanel('position');
   if (!isField(layer)) {
     drawing.setPointerCapture(event.pointerId);
     const bounds = drawing.getBoundingClientRect();
     drag = {id: event.pointerId, previous: clone(doc), clientX: event.clientX, clientY: event.clientY,
-      width: bounds.width, height: bounds.height, x: layer.x, y: layer.y};
+      width: bounds.width, height: bounds.height, layerId: id, deselect: multi && wasSelected,
+      layers: doc.layers.filter((item) => selection.has(item.id) && !isField(item))
+        .map((item) => ({item, x: item.x, y: item.y}))};
+  } else if (multi && wasSelected) {
+    chooseLayer(id, true);
   }
   render();
 });
 drawing.addEventListener('pointermove', (event) => {
   if (drag?.id !== event.pointerId) return;
-  const layer = selectedLayer();
-  if (!layer) return;
-  layer.x = Math.round(num(drag.x + (event.clientX - drag.clientX) * 100 / drag.width, 0, 100, 50) * 10) / 10;
-  layer.y = Math.round(num(drag.y + (event.clientY - drag.clientY) * 100 / drag.height, 0, 100, 50) * 10) / 10;
+  const anchor = drag.layers.find(({item}) => item.id === drag.layerId);
+  const dx = (event.clientX - drag.clientX) * 100 / drag.width;
+  const dy = (event.clientY - drag.clientY) * 100 / drag.height;
+  const move = (axis, delta) => {
+    const coordinates = drag.layers.map((layer) => layer[axis]);
+    const snapped = snap ? Math.round((anchor[axis] + delta) / 5) * 5 - anchor[axis] : delta;
+    return num(snapped, -Math.min(...coordinates), 100 - Math.max(...coordinates), 0);
+  };
+  const offsetX = move('x', dx);
+  const offsetY = move('y', dy);
+  for (const {item, x, y} of drag.layers) {
+    item.x = Math.round((x + offsetX) * 10) / 10;
+    item.y = Math.round((y + offsetY) * 10) / 10;
+  }
   updateDrawing();
 });
 function finishDrag(event) {
@@ -274,7 +359,7 @@ function finishDrag(event) {
   if (JSON.stringify(drag.previous) !== JSON.stringify(doc)) {
     remember(drag.previous);
     save();
-  }
+  } else if (drag.deselect) chooseLayer(drag.layerId, true);
   drag = null;
   render();
 }
@@ -288,49 +373,127 @@ function add(layer) {
     return;
   }
   edit(() => { doc.layers.push(layer); }, layer.id);
+  showPanel('position');
 }
-function sampleButton(name, preview, index, className, action) {
+function sampleButton(name, preview, prefix, action) {
   const button = document.createElement('button');
-  button.className = className;
-  button.innerHTML = `<span class="sample" aria-hidden="true">${svg(preview, {prefix: className + '-' + index})}</span><span>${escapes(name)}</span>`;
+  button.type = 'button';
+  button.className = 'tile';
+  button.title = name;
+  button.innerHTML = `<span class="sample" aria-hidden="true">${svg(preview, {prefix})}</span><span class="tile-label">${escapes(name)}</span>`;
   button.addEventListener('click', action);
   return button;
 }
-const library = $('library');
-library.setAttribute('aria-labelledby','library-title');
-function openLibrary(category) {
-  const grid = $('library-grid');
-  grid.replaceChildren();
-  const heading = {templates:'Flag templates',layout:'Add a field',shape:'Add a shape',symbol:'Add a symbol'};
-  $('library-title').textContent = heading[category];
-  if (category === 'templates') {
-    templates.forEach((template, i) => grid.append(sampleButton(template.title, template, i, 'library-item', () => {
-      replace(template);
-      library.close();
-    })));
-  } else {
-    const list = category === 'layout' ? fields : category === 'shape' ? shapes : symbols;
-    Object.keys(list).forEach((name, i) => {
-      const newLayer = () => category === 'layout' ? field(name) : object(name, list[name], '#fff0d9', 50, 50, 54);
-      const preview = {...blank(), ratio: '2:1', background:'#263e9b', layers:[newLayer()]};
-      grid.append(sampleButton(name, preview, i, 'library-item', () => {
-        add(newLayer());
-        library.close();
-      }));
-    });
+const panelTools = [...document.querySelectorAll('[data-panel]')];
+const panelSections = [...document.querySelectorAll('[data-section]')];
+const categories = [...document.querySelectorAll('[data-category]')];
+
+function showPanel(panel, open = true) {
+  const changed = panel !== activePanel;
+  activePanel = panel;
+  editor.classList.toggle('panel-open', open);
+  for (const section of panelSections) section.hidden = section.dataset.section !== panel;
+  for (const button of panelTools) {
+    button.setAttribute('aria-expanded', String(open && button.dataset.panel === panel));
+    button.setAttribute('aria-controls', 'tool-panel');
   }
-  library.showModal();
+  $('template-nav').hidden = !open || panel !== 'templates';
+  $('panel-toggle').setAttribute('aria-expanded', String(open));
+  $('panel-toggle').setAttribute('aria-label', open ? 'Hide tool panel' : 'Show tool panel');
+  if (changed) $('tool-panel').querySelector('.panel-scroll').scrollTop = 0;
 }
-for (const button of document.querySelectorAll('[data-library]')) {
-  button.addEventListener('click', () => openLibrary(button.dataset.library));
+for (const button of panelTools) {
+  button.addEventListener('click', () => {
+    const panel = button.dataset.panel;
+    const collapse = button.classList.contains('tool') && activePanel === panel && editor.classList.contains('panel-open');
+    showPanel(panel, !collapse);
+  });
+}
+$('panel-toggle').addEventListener('click', () => showPanel(activePanel, !editor.classList.contains('panel-open')));
+mobile.addEventListener('change', ({matches}) => showPanel(activePanel, !matches));
+showPanel(activePanel, !mobile.matches);
+
+function renderTemplates() {
+  const query = $('template-search').value.trim().toLowerCase();
+  const region = templateRegions[activeCategory];
+  const matching = templates.filter(({title}) => (!region || region.includes(title)) && title.toLowerCase().includes(query));
+  $('template-grid').replaceChildren(...matching.map((template, index) =>
+    sampleButton(template.title, template, 'template-' + index, () => replace(template))));
+  if (!matching.length) $('template-grid').textContent = 'No matching flags.';
+}
+function chooseCategory(category) {
+  activeCategory = category;
+  for (const control of categories) control.setAttribute('aria-pressed', String(control.dataset.category === category));
+  $('random-styles').hidden = category !== 'random';
+  $('country-templates').hidden = category === 'random';
+  $('template-region').value = category === 'random' ? 'all' : category;
+  $('template-search').value = '';
+  if (category !== 'random') renderTemplates();
+  showPanel('templates');
+  $('tool-panel').querySelector('.panel-scroll').scrollTop = 0;
+}
+for (const button of categories) button.addEventListener('click', () => chooseCategory(button.dataset.category));
+$('template-region').addEventListener('change', ({target}) => chooseCategory(target.value));
+$('template-search').addEventListener('input', renderTemplates);
+
+const enabledStyles = new Set(Object.values(randomStyles).flat().filter(({title}) => title !== 'Real flags'));
+function generateRandom() {
+  if (!enabledStyles.size) {
+    chooseCategory('random');
+    notify('Select at least one style to create a random flag.');
+    return;
+  }
+  replace(randomFlag([...enabledStyles]));
+}
+for (const [groupIndex, [name, styles]] of Object.entries(randomStyles).entries()) {
+  const group = document.createElement('section');
+  group.className = 'style-group';
+  group.innerHTML = `<div class="section-heading"><h2>${name}</h2><div class="group-actions"><button type="button" data-all>All</button>·<button type="button" data-none>None</button></div></div><div class="tiles"></div>`;
+  group.querySelector('[data-all]').setAttribute('aria-label', 'Select all ' + name + ' styles');
+  group.querySelector('[data-none]').setAttribute('aria-label', 'Clear all ' + name + ' styles');
+  const buttons = styles.map((style, index) => {
+    const button = sampleButton(style.title, style, `style-${groupIndex}-${index}`, () => {
+      setStyle(style, button, !enabledStyles.has(style));
+    });
+    button.insertAdjacentHTML('beforeend', `<span class="tick" aria-hidden="true">${icon('check')}</span>`);
+    setStyle(style, button, enabledStyles.has(style));
+    return button;
+  });
+  group.querySelector('.tiles').append(...buttons);
+  group.querySelector('[data-all]').addEventListener('click', () => styles.forEach((style, i) => setStyle(style, buttons[i], true)));
+  group.querySelector('[data-none]').addEventListener('click', () => styles.forEach((style, i) => setStyle(style, buttons[i], false)));
+  $('style-groups').append(group);
+}
+function setStyle(style, button, enabled) {
+  if (enabled) enabledStyles.add(style);
+  else enabledStyles.delete(style);
+  button.setAttribute('aria-pressed', String(enabled));
+}
+for (const [id, list] of [['field-grid', fields], ['shape-grid', shapes], ['symbol-grid', symbols]]) {
+  for (const [index, [name, value]] of Object.entries(list).entries()) {
+    const makeLayer = () => id === 'field-grid' ? field(name) : object(name, value, '#fff0d9', 50, 50, 60);
+    const preview = {...blank(), background: '#394d70', layers: [makeLayer()]};
+    $(id).append(sampleButton(name, preview, id + '-' + index, () => add(makeLayer())));
+  }
+}
+for (const [name, fill] of Object.entries({
+  White:'#ffffff', Black:'#111111', Red:'#c81035', Gold:'#ffcb05',
+  Green:'#007a3d', Blue:'#003f87', Navy:'#16294d', Purple:'#643b79',
+})) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.title = name;
+  button.setAttribute('aria-label', name + ' background');
+  button.style.setProperty('--swatch', fill);
+  button.addEventListener('click', () => edit(() => {
+    doc.background = fill;
+    doc.transparent = false;
+  }));
+  $('palette-grid').append(button);
 }
 for (const button of document.querySelectorAll('[data-close]')) {
   button.addEventListener('click', () => $(button.dataset.close).close());
 }
-$('all-templates').addEventListener('click', () => openLibrary('templates'));
-templates.slice(0, 6).forEach((template, i) => {
-  $('template-strip').append(sampleButton(template.title, template, i, 'template', () => replace(template)));
-});
 $('add-text').addEventListener('click', () => {
   add({...object('Text','text'), text: 'Your text', textStyle: 'straight'});
   $('properties').querySelector('[data-property="text"]')?.select();

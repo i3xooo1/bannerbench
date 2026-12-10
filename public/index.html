@@ -3,81 +3,162 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Design a flag from editable shapes, patterns, symbols, and colors. A free, open-source editor that runs in your browser.">
-  <meta name="theme-color" content="#171936">
-  <title>Bannerbench — Flag Editor</title>
-  <link rel="icon" href="./mark.svg" type="image/svg+xml">
+  <meta name="description" content="Design and export your own flag with Bannerbench, an open-source flag editor.">
+  <meta name="theme-color" content="#24282f">
+  <title>Bannerbench — Flag Creator</title>
+  <link rel="icon" type="image/svg+xml" href="./mark.svg">
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./app.js"></script>
 </head>
 <body>
+  <a class="skip" href="#editor">Skip to editor</a>
+  <div class="utility" aria-label="Project actions">
+    <button id="open-project" type="button"><span data-icon="folder"></span>Open project</button>
+    <button id="save-project" type="button"><span data-icon="download"></span>Save project</button>
+    <span id="save-state" role="status">Saved in this browser</span>
+  </div>
   <header class="topbar">
-    <a class="brand" href="./"><img src="./mark.svg" alt="" width="36" height="36">Bannerbench</a>
-    <div class="top-actions">
-      <a class="source" href="https://github.com/i3xooo1/bannerbench">Source code <span data-icon="external"></span></a>
-      <button class="button button--primary" id="open-export"><span data-icon="download"></span> Export</button>
-    </div>
+    <a class="brand" href="./"><img src="./mark.svg" alt="" width="48" height="48"><span>Banner<span>bench</span></span></a>
+    <nav class="main-nav" aria-label="Editor shortcuts">
+      <a href="#editor" aria-current="page">Flag Creator</a>
+      <button type="button" data-panel="templates">Flag Templates</button>
+      <button type="button" data-panel="symbols">Symbols</button>
+      <button type="button" data-panel="help">How-to</button>
+    </nav>
+    <a class="button button--primary source" href="https://github.com/i3xooo1/bannerbench">Source code</a>
   </header>
-  <main class="studio">
-    <div class="project-head">
-      <div>
-        <h1><input id="title" aria-label="Flag name" maxlength="60" value="Breakwater" required></h1>
-        <p id="save-state" role="status">Saved in this browser</p>
+  <div class="filebar">
+    <button class="button" id="open-export" type="button"><span data-icon="download"></span>Export<span data-icon="down"></span></button>
+  </div>
+  <main class="workbench panel-open" id="editor" tabindex="-1">
+    <nav class="tools" aria-label="Editing tools">
+      <button class="tool" type="button" data-panel="position" aria-controls="tool-panel"><span data-icon="layers"></span>Position<span class="chevron" data-icon="down"></span></button>
+      <button class="tool" type="button" data-panel="templates" aria-controls="tool-panel" aria-expanded="true"><span data-icon="globe"></span>Templates<span class="chevron" data-icon="down"></span></button>
+      <div class="template-nav" id="template-nav">
+        <button type="button" data-category="random" aria-pressed="true"><span data-icon="dice"></span>Random</button>
+        <button type="button" data-category="Americas"><span data-icon="shape"></span>Americas</button>
+        <button type="button" data-category="Europe"><span data-icon="flag"></span>Europe</button>
+        <button type="button" data-category="Africa"><span data-icon="sun"></span>Africa</button>
+        <button type="button" data-category="Asia"><span data-icon="globe"></span>Asia</button>
+        <button type="button" data-category="Oceania"><span data-icon="sail"></span>Oceania</button>
+        <button type="button" data-category="States"><span data-icon="grid"></span>States</button>
+        <button type="button" data-category="Historical"><span data-icon="folder"></span>Historical</button>
+        <button type="button" data-category="Other"><span data-icon="flag"></span>Other</button>
       </div>
-      <div class="project-actions">
-        <div class="button-group">
-          <button class="icon-button" id="undo" title="Undo (Ctrl or ⌘ + Z)" aria-label="Undo" data-icon="undo"></button>
-          <button class="icon-button" id="redo" title="Redo (Ctrl or ⌘ + Shift + Z)" aria-label="Redo" data-icon="redo"></button>
-        </div>
-        <button class="button" id="surprise" title="Generate a random flag"><span data-icon="dice"></span><span>Randomize</span></button>
-        <button class="button" id="new"><span data-icon="plus"></span><span>New flag</span></button>
-      </div>
-    </div>
-    <div class="workbench">
-      <aside class="tools" aria-label="Add to flag">
-        <button class="tool" data-library="layout"><span data-icon="layout"></span>Fields</button>
-        <button class="tool" data-library="shape"><span data-icon="shape"></span>Shapes</button>
-        <button class="tool" data-library="symbol"><span data-icon="star"></span>Symbols</button>
-        <button class="tool" id="add-text"><span data-icon="text"></span>Text</button>
-        <button class="tool" id="add-image"><span data-icon="image"></span>Upload</button>
-      </aside>
-      <section class="stage" aria-label="Flag canvas">
-        <div class="stage-top"><span>Canvas</span><button class="plain" id="toggle-guides" aria-pressed="false"><span data-icon="grid"></span> Guides</button></div>
-        <div class="drawing-area"><div id="flag" aria-label="Flag preview"></div></div>
-        <div class="stage-foot"><span id="size">900 × 600 px</span><span id="ratio-readout">3:2</span></div>
-      </section>
-      <aside class="inspector" aria-label="Flag properties">
-        <section class="inspector-section">
-          <h2>Flag settings</h2>
+      <button class="tool" type="button" data-panel="fields" aria-controls="tool-panel"><span data-icon="flag"></span>Flags<span class="chevron" data-icon="down"></span></button>
+      <button class="tool" type="button" data-panel="symbols" aria-controls="tool-panel"><span data-icon="star"></span>Symbols<span class="chevron" data-icon="down"></span></button>
+      <button class="tool" type="button" data-panel="dynamic" aria-controls="tool-panel"><span data-icon="moon"></span>Dynamic<span class="chevron" data-icon="down"></span></button>
+      <a class="tool" href="https://coamaker.com/" target="_blank" rel="noopener"><span data-icon="shield"></span>CoaMaker</a>
+      <button class="tool" type="button" data-panel="shape" aria-controls="tool-panel"><span data-icon="shape"></span>Shape</button>
+      <button class="tool" type="button" data-panel="tools" aria-controls="tool-panel"><span data-icon="wrench"></span>Tools<span class="chevron" data-icon="down"></span></button>
+      <button class="tool" type="button" data-panel="colors" aria-controls="tool-panel"><span data-icon="palette"></span>Colors</button>
+      <button class="tool" type="button" data-panel="settings" aria-controls="tool-panel"><span data-icon="gear"></span>Settings</button>
+      <button class="tool" type="button" data-panel="help" aria-controls="tool-panel"><span data-icon="help"></span>How-to</button>
+    </nav>
+    <aside class="tool-panel" id="tool-panel" aria-label="Tool options">
+      <div class="panel-scroll">
+        <section data-section="templates">
+          <div class="panel-tabs" aria-label="Template collection">
+            <button type="button" data-category="random" aria-pressed="true">Random</button>
+            <button type="button" data-category="all" aria-pressed="false">All flags</button>
+          </div>
+          <div id="random-styles">
+            <nav class="resources" aria-label="Flag design resources">
+              <span>Discover more</span>
+              <button type="button" data-panel="help"><span data-icon="grid"></span>Flag design guide</button>
+              <a href="https://flag-creator.com/map-maker/" target="_blank" rel="noopener"><span data-icon="grid"></span>Map maker tool</a>
+              <a href="https://www.fotw.info/flags/" target="_blank" rel="noopener"><span data-icon="grid"></span>Vexillology resources</a>
+              <button type="button" data-category="all"><span data-icon="grid"></span>Browse flags</button>
+            </nav>
+            <button class="button button--primary random-button" id="surprise" type="button"><span data-icon="shuffle"></span>Create a Random Flag</button>
+            <p class="muted style-note">Draws from the ticked styles.</p>
+            <div id="style-groups"></div>
+          </div>
+          <div id="country-templates" hidden>
+            <label class="mobile-regions">Collection<select id="template-region">
+              <option value="all">All flags</option><option>Americas</option><option>Europe</option><option>Africa</option><option>Asia</option><option>Oceania</option><option>States</option><option>Historical</option><option>Other</option>
+            </select></label>
+            <label class="template-search">Find a flag<input id="template-search" type="search" autocomplete="off" placeholder="Search templates"></label>
+            <div class="tiles" id="template-grid"></div>
+          </div>
+        </section>
+        <section data-section="position" class="inspector-section" hidden>
+          <div class="section-heading"><h2>Layers</h2><div class="mini-actions"><button class="icon-button" type="button" id="raise" data-icon="up" aria-label="Move layer up" title="Move layer up"></button><button class="icon-button" type="button" id="lower" data-icon="down" aria-label="Move layer down" title="Move layer down"></button></div></div>
+          <ol id="layers" class="layers"></ol>
+          <div id="properties" class="properties" aria-label="Selected layer"></div>
+        </section>
+        <section data-section="fields" class="inspector-section" hidden>
+          <h2>Flag fields</h2>
+          <div class="tiles" id="field-grid"></div>
+        </section>
+        <section data-section="symbols" class="inspector-section" hidden>
+          <h2>Symbols</h2>
+          <div class="tiles" id="symbol-grid"></div>
+        </section>
+        <section data-section="dynamic" class="inspector-section" hidden>
+          <h2>Dynamic shapes</h2>
+          <div class="tiles" id="shape-grid"></div>
+          <button id="add-text" class="button panel-button" type="button"><span data-icon="text"></span>Add text</button>
+        </section>
+        <section data-section="shape" class="inspector-section" hidden>
+          <h2>Flag shape</h2>
           <div class="pair"><label>Proportions<select id="ratio"><option value="3:2">3:2</option><option value="2:1">2:1</option><option value="5:3">5:3</option><option value="4:3">4:3</option><option value="1:1">1:1</option><option value="custom">Custom</option></select></label>
           <label>Silhouette<select id="silhouette"><option value="rectangle">Rectangle</option><option value="swallowtail">Swallowtail</option><option value="pennant">Pennant</option><option value="diamond">Diamond</option><option value="circle">Oval</option><option value="shield">Shield</option></select></label></div>
           <div class="pair custom-ratio" id="custom-ratio" hidden><label>Width units<input id="ratio-width" type="number" min="1" max="100" value="3"></label><label>Height units<input id="ratio-height" type="number" min="1" max="100" value="2"></label></div>
-          <div class="swatch-row"><label for="background">Background</label><input type="color" id="background"><label class="check"><input type="checkbox" id="transparent"> Clear</label></div>
+          <p class="panel-note"><span id="size">900 × 600 px</span> · <span id="ratio-readout">3:2</span></p>
         </section>
-        <section class="inspector-section layers-section">
-          <div class="section-heading"><h2>Layers</h2><div class="mini-actions"><button class="icon-button" id="raise" data-icon="up" aria-label="Move layer up" title="Move layer up"></button><button class="icon-button" id="lower" data-icon="down" aria-label="Move layer down" title="Move layer down"></button></div></div>
-          <ol id="layers" class="layers"></ol>
+        <section data-section="tools" class="inspector-section" hidden>
+          <h2>Tools</h2>
+          <button id="new" class="button panel-button" type="button"><span data-icon="plus"></span>New flag</button>
+          <button id="add-image" class="button panel-button" type="button"><span data-icon="image"></span>Upload image</button>
         </section>
-        <section id="properties" class="inspector-section properties" aria-label="Selected layer"></section>
-      </aside>
-    </div>
-    <section class="templates" aria-labelledby="templates-title">
-      <div class="template-head"><h2 id="templates-title">Start with a flag</h2><button class="plain template-all" id="all-templates">Browse all <span data-icon="right"></span></button></div>
-      <div class="template-strip" id="template-strip"></div>
+        <section data-section="colors" class="inspector-section" hidden>
+          <h2>Flag colors</h2>
+          <div class="swatch-row"><label for="background">Background</label><input type="color" id="background"><label class="check"><input type="checkbox" id="transparent">Transparent</label></div>
+          <div id="palette-grid" class="palette-grid" aria-label="Background colors"></div>
+        </section>
+        <section data-section="settings" class="inspector-section" hidden>
+          <h2>Settings</h2>
+          <label>Flag name<input id="title" maxlength="60" required></label>
+          <button class="button panel-button" id="toggle-guides" type="button" aria-pressed="false"><span data-icon="grid"></span>Canvas guides</button>
+        </section>
+        <section data-section="help" class="inspector-section" hidden>
+          <h2>How to make a flag</h2>
+          <ol class="help-list">
+            <li>Choose a template or create a random flag.</li>
+            <li>Add fields, shapes, symbols, or text. Select an element on the canvas to edit it in Position.</li>
+            <li>Use Export to download an image or Save project to preserve editable layers.</li>
+          </ol>
+          <p class="panel-note"><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>Z</kbd> to undo. Hold <kbd>Shift</kbd> to redo.</p>
+        </section>
+      </div>
+    </aside>
+    <section class="stage" id="flag-stage" aria-label="Flag canvas">
+      <div class="stage-top">
+        <button class="icon-button" id="undo" type="button" title="Undo (Ctrl or ⌘ + Z)" aria-label="Undo" data-icon="undo"></button>
+        <button class="icon-button" id="redo" type="button" title="Redo (Ctrl or ⌘ + Shift + Z)" aria-label="Redo" data-icon="redo"></button>
+        <button class="icon-button" id="snap" type="button" title="Snap to guides" aria-label="Snap to guides" aria-pressed="false" data-icon="magnet"></button>
+        <div class="stage-actions">
+          <button class="icon-button" id="quick-random" type="button" title="Generate a random flag" aria-label="Generate a random flag" data-icon="dice"></button>
+          <button class="button" id="multi-select" type="button" aria-pressed="false"><span data-icon="select"></span>Multi-Select</button>
+        </div>
+      </div>
+      <div class="drawing-area"><div id="flag" aria-label="Flag preview"></div></div>
+      <div class="zoom-controls" aria-label="Canvas view">
+        <input type="range" id="zoom" min="25" max="175" value="100" aria-label="Canvas zoom">
+        <output id="zoom-value" for="zoom">100 %</output>
+        <button class="icon-button" id="fullscreen" title="Toggle fullscreen" aria-label="Toggle fullscreen" data-icon="fullscreen" type="button"></button>
+      </div>
+      <button class="panel-toggle icon-button" id="panel-toggle" aria-label="Hide tool panel" aria-controls="tool-panel" aria-expanded="true" data-icon="right" type="button"></button>
     </section>
-    <footer class="footer"><p>Project files keep your layers editable.</p><button class="plain" id="open-project"><span data-icon="folder"></span> Open project</button><button class="plain" id="save-project"><span data-icon="download"></span> Save project</button></footer>
   </main>
-  <dialog id="library">
-    <div class="dialog-head"><h2 id="library-title"></h2><button class="icon-button" data-close="library" data-icon="close" aria-label="Close"></button></div>
-    <div class="library-grid" id="library-grid"></div>
-  </dialog>
   <dialog id="export-dialog" aria-labelledby="export-title">
-    <div class="dialog-head"><h2 id="export-title">Export flag</h2><button class="icon-button" data-close="export-dialog" data-icon="close" aria-label="Close"></button></div>
+    <div class="dialog-head"><h2 id="export-title">Export flag</h2><button class="icon-button" data-close="export-dialog" data-icon="close" aria-label="Close" type="button"></button></div>
     <div class="export-body">
       <div class="pair"><label>Format<select id="format"><option>PNG</option><option>SVG</option><option>JPG</option><option>PDF</option></select></label>
       <label>Resolution<select id="scale"><option value="1">1×</option><option value="2" selected>2×</option><option value="3">3×</option><option value="4">4×</option></select></label></div>
       <p id="export-size"></p>
-      <button class="button button--primary" id="download"><span data-icon="download"></span> Download flag</button>
+      <button class="button button--primary" id="download" type="button"><span data-icon="download"></span> Download flag</button>
       <p id="export-status" role="status"></p>
     </div>
   </dialog>
