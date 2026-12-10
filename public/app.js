@@ -183,6 +183,11 @@ const selectedLayer = () => doc.layers.find((layer) => layer.id===selected);
 const chosen = () => doc.layers.filter((layer) => selection.has(layer.id));
 const unlocked = () => chosen().filter((layer) => !layer.locked);
 const movable = (layer) => !layer.locked && !isField(layer) && !layer.fit;
+const editableColors = (layer) => layer.type!=='image' && layer.colors.length;
+function paintLayer() {
+  const layers=unlocked();
+  return layers.find((layer)=>layer.id===selected && editableColors(layer)) || layers.find(editableColors);
+}
 
 function draw() {
   const preview=colorPreview;
@@ -235,23 +240,38 @@ function render() {
   $('raise').disabled=!unlocked().length;
   $('lower').disabled=!unlocked().length;
   $('snap').setAttribute('aria-pressed',String(grid.snap));
+  const colors=paintLayer();
+  renderToolbarColors(colors);
   $('selection-bar').hidden=!selection.size;
   for (const button of $('selection-bar').querySelectorAll('[data-command]')) {
     const command=button.dataset.command;
     if (command==='repeat') button.disabled=selection.size!==1 || !selectedLayer() || selectedLayer().locked || (!canRepeat(selectedLayer()) && selectedLayer().type!=='repeat');
-    else if (command==='color') button.disabled=!unlocked().some((layer) => layer.type!=='image' && layer.colors.length);
+    else if (command==='color') button.disabled=!colors;
     else button.disabled=command!=='arrange' && !unlocked().length;
   }
   fit();
   draw();
   renderLayers();
-  renderInspector();
+  renderInspector(colors);
   renderShape();
 }
-function renderInspector() {
+function renderToolbarColors(layer) {
+  const toolbar=$('toolbar-colors');
+  const colors=layer?.colors ?? [];
+  const scroll=toolbar.scrollLeft;
+  toolbar.hidden=!colors.length;
+  toolbar.innerHTML=colors.map((fill,i)=>colorButton(fill,colors.length===1?'Fill color':'Color '+(i+1),'data-paint="'+i+'"')).join('');
+  syncColorButtons(toolbar);
+  toolbar.scrollLeft=scroll;
+}
+$('toolbar-colors').addEventListener('change',({target})=>{
+  if (!('paint' in target.dataset)) return;
+  applyPaint(Number(target.dataset.paint),target.value);
+  restoreFocus($('toolbar-colors'),target);
+});
+function renderInspector(colors=paintLayer()) {
   $('properties').innerHTML=propertiesMarkup(doc,selectedLayer(),chosen(),alignTo);
-  const paintLayer=unlocked().find((layer)=>layer.id===selected && layer.type!=='image') || unlocked().find((layer)=>layer.type!=='image');
-  $('color-selection').innerHTML=colorPanel(paintLayer,selection.size>1,colorsRecent);
+  $('color-selection').innerHTML=colorPanel(colors,selection.size>1,colorsRecent);
   for (const button of $('color-selection').querySelectorAll('[data-recent]')) button.style.setProperty('--swatch',button.dataset.recent);
   syncColorButtons($('tool-panel'));
   if (activePanel==='colors') renderDocumentColors();
@@ -1443,7 +1463,7 @@ $('project-input').addEventListener('change',async({target})=>{
 for (const button of document.querySelectorAll('[data-close]')) button.addEventListener('click',()=>$(button.dataset.close).close());
 setupExport(()=>doc,notify);
 installColorPicker({recent:()=>colorsRecent,preview:(target,paint)=>{
-  const layer=target.closest('#color-selection, #properties') ? {...target.dataset} : null;
+  const layer=target.closest('#color-selection, #properties, #toolbar-colors') ? {...target.dataset} : null;
   colorPreview=paint?{id:target.id,isGrid:target.dataset.grid==='color',layer,paint}:null;
   draw();
 }});
