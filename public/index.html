@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Design a flag from editable shapes, patterns, symbols, and colors. A free, open-source editor that runs in your browser.">
+  <meta name="theme-color" content="#171936">
+  <title>Bannerbench — Flag Editor</title>
+  <link rel="icon" href="./mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./"><img src="./mark.svg" alt="" width="36" height="36">Bannerbench</a>
+    <div class="top-actions">
+      <a class="source" href="https://github.com/i3xooo1/bannerbench">Source code <span data-icon="external"></span></a>
+      <button class="button button--primary" id="open-export"><span data-icon="download"></span> Export</button>
+    </div>
+  </header>
+  <main class="studio">
+    <div class="project-head">
+      <div>
+        <h1><input id="title" aria-label="Flag name" maxlength="60" value="Breakwater" required></h1>
+        <p id="save-state" role="status">Saved in this browser</p>
+      </div>
+      <div class="project-actions">
+        <div class="button-group">
+          <button class="icon-button" id="undo" title="Undo (Ctrl or ⌘ + Z)" aria-label="Undo" data-icon="undo"></button>
+          <button class="icon-button" id="redo" title="Redo (Ctrl or ⌘ + Shift + Z)" aria-label="Redo" data-icon="redo"></button>
+        </div>
+        <button class="button" id="surprise" title="Generate a random flag"><span data-icon="dice"></span><span>Randomize</span></button>
+        <button class="button" id="new"><span data-icon="plus"></span><span>New flag</span></button>
+      </div>
+    </div>
+    <div class="workbench">
+      <aside class="tools" aria-label="Add to flag">
+        <button class="tool" data-library="layout"><span data-icon="layout"></span>Fields</button>
+        <button class="tool" data-library="shape"><span data-icon="shape"></span>Shapes</button>
+        <button class="tool" data-library="symbol"><span data-icon="star"></span>Symbols</button>
+        <button class="tool" id="add-text"><span data-icon="text"></span>Text</button>
+        <button class="tool" id="add-image"><span data-icon="image"></span>Upload</button>
+      </aside>
+      <section class="stage" aria-label="Flag canvas">
+        <div class="stage-top"><span>Canvas</span><button class="plain" id="toggle-guides" aria-pressed="false"><span data-icon="grid"></span> Guides</button></div>
+        <div class="drawing-area"><div id="flag" aria-label="Flag preview"></div></div>
+        <div class="stage-foot"><span id="size">900 × 600 px</span><span id="ratio-readout">3:2</span></div>
+      </section>
+      <aside class="inspector" aria-label="Flag properties">
+        <section class="inspector-section">
+          <h2>Flag settings</h2>
+          <div class="pair"><label>Proportions<select id="ratio"><option value="3:2">3:2</option><option value="2:1">2:1</option><option value="5:3">5:3</option><option value="4:3">4:3</option><option value="1:1">1:1</option><option value="custom">Custom</option></select></label>
+          <label>Silhouette<select id="silhouette"><option value="rectangle">Rectangle</option><option value="swallowtail">Swallowtail</option><option value="pennant">Pennant</option><option value="diamond">Diamond</option><option value="circle">Oval</option><option value="shield">Shield</option></select></label></div>
+          <div class="pair custom-ratio" id="custom-ratio" hidden><label>Width units<input id="ratio-width" type="number" min="1" max="100" value="3"></label><label>Height units<input id="ratio-height" type="number" min="1" max="100" value="2"></label></div>
+          <div class="swatch-row"><label for="background">Background</label><input type="color" id="background"><label class="check"><input type="checkbox" id="transparent"> Clear</label></div>
+        </section>
+        <section class="inspector-section layers-section">
+          <div class="section-heading"><h2>Layers</h2><div class="mini-actions"><button class="icon-button" id="raise" data-icon="up" aria-label="Move layer up" title="Move layer up"></button><button class="icon-button" id="lower" data-icon="down" aria-label="Move layer down" title="Move layer down"></button></div></div>
+          <ol id="layers" class="layers"></ol>
+        </section>
+        <section id="properties" class="inspector-section properties" aria-label="Selected layer"></section>
+      </aside>
+    </div>
+    <section class="templates" aria-labelledby="templates-title">
+      <div class="template-head"><h2 id="templates-title">Start with a flag</h2><button class="plain template-all" id="all-templates">Browse all <span data-icon="right"></span></button></div>
+      <div class="template-strip" id="template-strip"></div>
+    </section>
+    <footer class="footer"><p>Project files keep your layers editable.</p><button class="plain" id="open-project"><span data-icon="folder"></span> Open project</button><button class="plain" id="save-project"><span data-icon="download"></span> Save project</button></footer>
+  </main>
+  <dialog id="library">
+    <div class="dialog-head"><h2 id="library-title"></h2><button class="icon-button" data-close="library" data-icon="close" aria-label="Close"></button></div>
+    <div class="library-grid" id="library-grid"></div>
+  </dialog>
+  <dialog id="export-dialog" aria-labelledby="export-title">
+    <div class="dialog-head"><h2 id="export-title">Export flag</h2><button class="icon-button" data-close="export-dialog" data-icon="close" aria-label="Close"></button></div>
+    <div class="export-body">
+      <div class="pair"><label>Format<select id="format"><option>PNG</option><option>SVG</option><option>JPG</option><option>PDF</option></select></label>
+      <label>Resolution<select id="scale"><option value="1">1×</option><option value="2" selected>2×</option><option value="3">3×</option><option value="4">4×</option></select></label></div>
+      <p id="export-size"></p>
+      <button class="button button--primary" id="download"><span data-icon="download"></span> Download flag</button>
+      <p id="export-status" role="status"></p>
+    </div>
+  </dialog>
+  <input id="image-input" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+  <input id="project-input" type="file" accept=".json,application/json" hidden>
+  <div class="toast" id="notice" role="status" hidden></div>
+</body>
+</html>
