@@ -5,7 +5,6 @@ export const limit = (value, low, high, fallback) => {
 
 export const layouts = ['Row', 'Column', 'Grid', 'Staggered', 'Ring', 'Concentric'];
 export const fonts = ['Georgia', 'Arial', 'Verdana', 'Trebuchet MS', 'Times New Roman', 'Courier New'];
-export const patterns = ['Horizontal', 'Vertical', 'Diagonal', 'Canton', 'Chevron', 'Cross', 'Nordic cross', 'Saltire', 'Quarters', 'Diamond', 'Border'];
 export const shapeDefaults = {taper: 70, depth: 24, tails: 1, gap: 0, round: 8};
 export const gridDefaults = {visible: false, columns: 6, rows: 4, diagonal: false, color: '#267ade', width: 1, opacity: 55, snap: false, snapGrid: true, snapObjects: true, snapEdges: true};
 

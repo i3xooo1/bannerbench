@@ -1,4 +1,5 @@
-import {fonts, generatorFields, gridDefaults, guidesMarkup, patterns, radial, readFields, repeatPositions, repeatSettings, shapeDefaults, silhouettePath} from './artwork.js';
+import {fonts, generatorFields, gridDefaults, guidesMarkup, radial, readFields, repeatPositions, repeatSettings, shapeDefaults, silhouettePath} from './artwork.js';
+import {advancedPattern, advancedPatterns, patternColorCount, patterns, stripeModes} from './patterns.js';
 import {cleanVector, safeId, vectorColors, vectorMarkup} from './vector.js';
 
 export const MAX_LAYERS = 600;
@@ -255,9 +256,11 @@ function cleanLayer(layer, source = false) {
   }
   if (type === 'pattern') {
     const mode = patterns.includes(layer.pattern?.mode) ? layer.pattern.mode : 'Horizontal';
-    count = ['Horizontal','Vertical','Diagonal'].includes(mode) ? Math.round(num(layer.pattern?.count, 1, 32, 3)) : mode === 'Quarters' ? 4 : 2;
-    clean.pattern = {mode,count,angle:num(layer.pattern?.angle,-180,180,45),width:num(layer.pattern?.width,1,95,20),
-      offset:num(layer.pattern?.offset,1,99,50),inset:num(layer.pattern?.inset,0,45,0)};
+    const featureCount=Math.round(num(layer.pattern?.count,stripeModes.includes(mode)?1:2,32,mode==='Solid'?2:3));
+    count=patternColorCount(mode,featureCount);
+    clean.pattern = {mode,count:featureCount,angle:num(layer.pattern?.angle,-180,180,45),width:num(layer.pattern?.width,1,95,20),
+      offset:num(layer.pattern?.offset,1,99,50),inset:num(layer.pattern?.inset,0,45,0),
+      reverse:layer.pattern?.reverse===true,vertical:layer.pattern?.vertical===true,base:layer.pattern?.base===true};
     clean.pattern.weights = Array.from({length:count}, (_,i) => num(layer.pattern?.weights?.[i], 1, 100, 10));
   }
   if (type === 'repeat') {
@@ -272,7 +275,7 @@ function cleanLayer(layer, source = false) {
     clean.brush = num(layer.brush, .1, 100, 2);
   }
   const vectorPalette = clean.vector ? vectorColors(clean.vector) : [];
-  clean.colors = Array.from({length:count},(_,i) => color(layer.colors?.[i], clean.source?.colors[i] || vectorPalette[i] || color(layer.colors?.[0], colors[i % colors.length])));
+  clean.colors = Array.from({length:count},(_,i) => color(layer.colors?.[i], clean.source?.colors[i] || vectorPalette[i] || color(layer.colors?.[i % (layer.colors?.length || 1)], colors[i % colors.length])));
   if (['linear','radial'].includes(layer.gradient?.type)) {
     const stops = Array.isArray(layer.gradient.stops) ? layer.gradient.stops.slice(0,8) : [];
     clean.gradient = {type:layer.gradient.type,angle:num(layer.gradient.angle,0,360,0),stops:
@@ -389,18 +392,20 @@ function ovalRay(inset,tip,breadth,fill) {
 }
 
 function patternSVG(layer,w,h,outline) {
-  const {mode,angle,width,offset,inset,weights} = layer.pattern;
+  const {mode,angle,width,offset,inset,weights,base} = layer.pattern;
   const [a,b,c,d] = layer.colors;
+  if (advancedPatterns.includes(mode)) return advancedPattern(layer,w,h,outline);
+  const underlay=base?rect(0,0,w,h,b):'';
   if (mode === 'Border') {
     const short = Math.min(w,h);
     const stroke = short*width/100;
     const sx = Math.max(.01,1-2*short*inset/(100*w));
     const sy = Math.max(.01,1-2*short*inset/(100*h));
-    return `<path d="${outline}" transform="translate(${w/2} ${h/2}) scale(${sx} ${sy}) translate(${-w/2} ${-h/2})" fill="none" stroke="${a}" stroke-width="${stroke*2}"/>`;
+    return underlay+`<path d="${outline}" transform="translate(${w/2} ${h/2}) scale(${sx} ${sy}) translate(${-w/2} ${-h/2})" fill="none" stroke="${a}" stroke-width="${stroke*2}"/>`;
   }
-  if (mode === 'Canton') return rect(0,0,w*offset/100,h*width/100,a);
-  if (mode === 'Chevron') return polygon(`0,0 ${w*offset/100},${h/2} 0,${h}`,a);
-  if (mode === 'Diamond') return polygon(`${w/2},0 ${w},${h/2} ${w/2},${h} 0,${h/2}`,a);
+  if (mode === 'Canton') return underlay+rect(0,0,w*offset/100,h*width/100,a);
+  if (mode === 'Chevron') return underlay+polygon(`0,0 ${w*offset/100},${h/2} 0,${h}`,a);
+  if (mode === 'Diamond') return underlay+polygon(`${w/2},0 ${w},${h/2} ${w/2},${h} 0,${h/2}`,a);
   if (mode === 'Quarters') return [[0,0,a],[w/2,0,b],[0,h/2,c],[w/2,h/2,d]].map(([x,y,fill])=>rect(x,y,w/2,h/2,fill)).join('');
   if (['Cross','Nordic cross','Saltire'].includes(mode)) {
     const thick = Math.min(w,h)*width/100;

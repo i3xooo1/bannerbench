@@ -1,7 +1,9 @@
+import {patternPresets} from './patterns.js';
+import {colorButton, installColorPicker, syncColorButtons} from './color-picker.js';
 import {MAX_LAYERS, blank, canRepeat, clone, color, copiesOf, dimensions, escapes, field, fields, isField, metrics, normalize, normalizeLayer, num, object, openingFlag, randomFlag, randomStyles, shapes, svg, symbols, templateRegions, templates, uid} from './flags.js';
 import {generatorFields, gridDefaults, readFields, repeatSettings, shapeDefaults} from './artwork.js';
 import {parsePaint, readSvg} from './vector.js';
-import {artFor, flagCatalog, importedVector, originalSymbols, outlineSymbol, regionCatalog} from './library.js';
+import {artFor, flagCatalog, importedVector, originalSymbols, outlineSymbol, regionCatalog, symbolCatalog} from './library.js';
 import {checkInput, colorPanel, dimensionEdit, numberInput, propertiesMarkup} from './inspector.js';
 import {makeProject, openLibrary, projectList, restoreProject, setActive, writeProject} from './projects.js';
 import {downloadBlob, fileStem, setupExport} from './export.js';
@@ -31,6 +33,7 @@ let alignTo = 'selection';
 let drawEnabled = false;
 let space = false;
 let previewPaint = null;
+let colorPreview = null;
 let dragLayer = null;
 
 const grid = loadGrid();
@@ -182,7 +185,16 @@ const unlocked = () => chosen().filter((layer) => !layer.locked);
 const movable = (layer) => !layer.locked && !isField(layer) && !layer.fit;
 
 function draw() {
-  drawing.innerHTML = svg(doc,{prefix:'preview',selected:[...selection],grid,lines:smartLines,interactive:true});
+  const preview=colorPreview;
+  const data=preview?.id==='background' ? {...doc,background:preview.paint,transparent:false} : preview?.layer ?
+    {...doc,layers:doc.layers.map((layer)=>{
+      if (!selection.has(layer.id) || layer.locked || layer.type==='image') return layer;
+      if ('paint' in preview.layer) return {...layer,colors:layer.colors.map((fill,i)=>i===Number(preview.layer.paint)?preview.paint:fill)};
+      if ('stopColor' in preview.layer && layer.gradient) return {...layer,gradient:{...layer.gradient,stops:layer.gradient.stops.map((stop,i)=>i===Number(preview.layer.stopColor)?{...stop,color:preview.paint}:stop)}};
+      return preview.layer.property==='stroke'?{...layer,stroke:preview.paint}:layer;
+    })} : doc;
+  const viewGrid=preview?.isGrid?{...grid,color:preview.paint}:grid;
+  drawing.innerHTML = svg(data,{prefix:'preview',selected:[...selection],grid:viewGrid,lines:smartLines,interactive:true});
   if (drag?.mode==='draw') {
     const path = document.createElementNS('http://www.w3.org/2000/svg','polyline');
     path.setAttribute('points',drag.points.map(([x,y])=>x+','+y).join(' '));
@@ -214,6 +226,7 @@ function render() {
   const [w,h] = dimensions(doc);
   for (const [id,value] of [['title',doc.title],['ratio',doc.ratio],['ratio-width',doc.customWidth],['ratio-height',doc.customHeight],['silhouette',doc.silhouette],['background',doc.background]]) $(id).value=value;
   $('transparent').checked=doc.transparent;
+  syncColorButtons($('background').parentElement);
   $('custom-ratio').hidden=doc.ratio!=='custom';
   $('size').textContent=w+' × '+h+' px';
   $('ratio-readout').textContent=doc.ratio==='custom' ? doc.customWidth+':'+doc.customHeight : doc.ratio;
@@ -240,6 +253,7 @@ function renderInspector() {
   const paintLayer=unlocked().find((layer)=>layer.id===selected && layer.type!=='image') || unlocked().find((layer)=>layer.type!=='image');
   $('color-selection').innerHTML=colorPanel(paintLayer,selection.size>1,colorsRecent);
   for (const button of $('color-selection').querySelectorAll('[data-recent]')) button.style.setProperty('--swatch',button.dataset.recent);
+  syncColorButtons($('tool-panel'));
   if (activePanel==='colors') renderDocumentColors();
 }
 
@@ -401,7 +415,7 @@ function arrange(mode) {
 }
 
 function restoreFocus(container,node) {
-  const key=[...node.attributes].find((attr)=>attr.name.startsWith('data-'));
+  const key=[...node.attributes].find((attr)=>attr.name.startsWith('data-') && attr.name!=='data-color-picker');
   if (!key) return;
   [...container.querySelectorAll('['+key.name+']')].find((next)=>next.getAttribute(key.name)===key.value)?.focus({preventScroll:true});
 }
@@ -506,7 +520,7 @@ for (const container of [$('properties'),$('color-selection')]) {
         layer.generator={...readFields(layer.generator,generatorFields[layer.type]),...layer.generator,[type.generator]:target.type==='checkbox' ? target.checked : target.type==='number' ? Number(target.value) : target.value};
         normalizePattern(layer);
       } else if (type.pattern) {
-        layer.pattern[type.pattern]=target.type==='number' ? Number(target.value) : target.value;
+        layer.pattern[type.pattern]=target.type==='checkbox' ? target.checked : target.type==='number' ? Number(target.value) : target.value;
         normalizePattern(layer);
       } else if ('weight' in type) {
         layer.pattern.weights[Number(type.weight)]=num(target.value,1,100,10);
@@ -615,6 +629,7 @@ for (const [id,key] of [['title','title'],['ratio','ratio'],['ratio-width','cust
   $(id).addEventListener('change',({target})=>commit(()=>{
     if (key==='silhouette' && target.value!==doc.silhouette) doc.shapeOptions={...shapeDefaults,taper:target.value==='pennant'?0:shapeDefaults.taper,tails:target.value==='banner'?3:1};
     doc[key]=target.type==='checkbox'?target.checked:target.type==='number'?num(target.value,1,2400,doc[key]):target.value;
+    if (key==='background') doc.transparent=false;
     if (key==='title') doc.title=doc.title.trim().slice(0,60)||'Untitled flag';
   }));
 }
@@ -623,11 +638,12 @@ function renderGrid() {
     checkInput('visible','Show grid',grid.visible,'grid')+
     `<div class="pair">${numberInput('columns','Columns',grid.columns,1,48,1,'grid')}${numberInput('rows','Rows',grid.rows,1,48,1,'grid')}</div>`+
     checkInput('diagonal','Show diagonals',grid.diagonal,'grid')+
-    `<div class="pair">${numberInput('width','Line width',grid.width,1,8,1,'grid')}${numberInput('opacity','Opacity (%)',grid.opacity,5,100,1,'grid')}</div><label class="swatch-row">Line color <input type="color" data-grid="color" value="${grid.color}"></label>`+
+    `<div class="pair">${numberInput('width','Line width',grid.width,1,8,1,'grid')}${numberInput('opacity','Opacity (%)',grid.opacity,5,100,1,'grid')}</div><div class="swatch-row">Line color ${colorButton(grid.color,'Grid line color','data-grid="color"')}</div>`+
     checkInput('snap','Enable snapping',grid.snap,'grid')+
     checkInput('snapGrid','Grid intersections',grid.snapGrid,'grid')+
     checkInput('snapEdges','Flag edges and centers',grid.snapEdges,'grid')+
     checkInput('snapObjects','Nearby layers',grid.snapObjects,'grid');
+  syncColorButtons($('grid-options'));
 }
 $('grid-options').addEventListener('change',({target})=>{
   const key=target.dataset.grid;
@@ -920,6 +936,7 @@ function showPanel(panel,open=true) {
   if (changed) $('tool-panel').querySelector('.panel-scroll').scrollTop=0;
   if (open && panel==='projects') renderProjects();
   if (open && panel==='symbols') renderSymbols();
+  if (open && panel==='fields' && !$('field-grid').children.length) renderPatterns();
   if (open && panel==='colors') renderDocumentColors();
 }
 for (const button of panelTools) button.addEventListener('click',()=>{
@@ -930,12 +947,13 @@ for (const button of panelTools) button.addEventListener('click',()=>{
 $('panel-toggle').addEventListener('click',()=>showPanel(activePanel,!editor.classList.contains('panel-open')));
 mobile.addEventListener('change',({matches})=>showPanel(activePanel,!matches));
 
-const tile=(name,mark,action)=>{
+const tile=(name,mark,action,caption=name)=>{
   const button=document.createElement('button');
   button.type='button';
   button.className='tile';
   button.title=name;
-  button.innerHTML=`<span class="sample" aria-hidden="true">${mark}</span><span class="tile-label">${escapes(name)}</span>`;
+  button.setAttribute('aria-label',name);
+  button.innerHTML=`<span class="sample" aria-hidden="true">${mark}</span><span class="tile-label">${escapes(caption)}</span>`;
   button.addEventListener('click',action);
   return button;
 };
@@ -985,21 +1003,15 @@ async function applyTemplate(entry) {
       if (!entry.design.transparent) layers.unshift(normalizeLayer({...object('Background','pattern',entry.design.background),group,pattern:{mode:'Horizontal',count:1}}));
       appendLayers(layers,false);
     } else {
-      const layer=await artFor(entry);
+      const [w,h]=entry.ratio;
+      const unit=Math.max(w,h)/1000;
+      const base=mode==='replace'?{...blank(),title:entry.title,ratio:'custom',customWidth:w/unit,customHeight:h/unit,transparent:true}:doc;
+      const artwork=await artFor(entry,dimensions(base),mode);
       if (version!==stateVersion) { status.textContent='The flag changed while loading. Select the template again.'; return; }
-      const isVector=layer.type==='vector';
-      if (mode==='replace') {
-        const [w,h]=entry.ratio;
-        const unit=Math.max(w,h)/1000;
-        replace({...blank(),title:entry.title,ratio:'custom',customWidth:w/unit,customHeight:h/unit,transparent:true,layers:[{...layer,fit:'stretch'}]});
-      } else if (mode==='overlay' && isVector && layer.vector.parts.length<=200 && doc.layers.length+layer.vector.parts.length<=MAX_LAYERS) {
-        const group=uid();
-        appendLayers(layer.vector.parts.map((part,i)=>({...importedVector(entry.title+' · '+(i+1),{box:layer.vector.box,parts:[part]}),group,fit:'cover'})),false);
-      } else {
-        appendLayers([{...layer,fit:mode==='stretch'?'stretch':'cover'}],false);
-      }
-      if (!isVector) notify('This flag was added as artwork. Its details are preserved.');
-      else if (mode==='overlay' && layer.vector.parts.length>200) notify('This detailed flag was added as one recolorable vector layer.');
+      if (mode==='replace') replace({...base,layers:artwork.layers});
+      else appendLayers(artwork.layers,false);
+      if (artwork.emblems) notify(artwork.emblems===1?'Emblem added as a movable layer.':artwork.emblems+' movable emblem layers added.');
+
     }
     if (mobile.matches) showPanel('templates',false);
     status.textContent='Opened '+entry.title;
@@ -1082,8 +1094,12 @@ function addSymbol(layer) {
   }
 }
 const common=Object.entries(symbols).map(([name,type])=>({name,category:'Common',type}));
+const localIcons=[...common,...originalSymbols];
+const localNames=new Set(localIcons.map(({name})=>name.toLowerCase()));
+const swatchVariations=['#e4c472','#b7cced','#d47770','#86b9a8','#efdfbd','#a5a6e3'];
+let libraryEntries=null;
 let regionEntries=null;
-let regionLimit=36;
+let regionLimit=80;
 let symbolGeneration=0;
 async function renderSymbols() {
   const generation=++symbolGeneration;
@@ -1091,38 +1107,77 @@ async function renderSymbols() {
   const category=$('symbol-category').value;
   const status=$('symbols-status');
   const includeRegions=category==='Regions' || category==='All' && query.length>=2;
+  let error='';
+  if (!libraryEntries && category!=='Common' && category!=='Regions') {
+    status.textContent='Loading symbols…';
+    try {
+      const icons=await symbolCatalog();
+      const claimed=new Set(localNames);
+      libraryEntries=icons.map((item)=>{
+        const name=claimed.has(item.name.toLowerCase())?item.name+(item.source==='fa'?' (solid)':' (silhouette)'):item.name;
+        claimed.add(name.toLowerCase());
+        return {...item,name};
+      });
+      const authors=[...new Set(icons.map(({credit})=>credit))].sort();
+      $('symbol-credits').textContent='Game Icons by '+authors.filter((name)=>name!=='Font Awesome').join(', ')+' (CC BY 3.0). Font Awesome icons (CC BY 4.0). Geographic silhouettes from Natural Earth.';
+    } catch {error='The full symbol catalog could not load. Showing built-in symbols.';}
+  }
   if (includeRegions && !regionEntries) {
-    status.textContent='Loading silhouettes…';
+    if (generation===symbolGeneration) status.textContent='Loading silhouettes…';
     try {regionEntries=(await regionCatalog()).map(([name,d])=>({name,category:'Regions',d}));}
-    catch {if(generation===symbolGeneration) status.textContent='Silhouettes could not load. Try again.';}
+    catch {error='Silhouettes could not load. Try again.';}
   }
   if (generation!==symbolGeneration) return;
-  const all=[...common,...originalSymbols,...(includeRegions?(regionEntries||[]):[])].filter(({name,category:group})=>
-    (category==='All'||group===category)&&name.toLowerCase().includes(query));
+  const search=(item)=>(item.name+' '+item.category+' '+(item.slug || '')).toLowerCase().includes(query);
+  const all=[...localIcons,...(libraryEntries||[]),...(includeRegions?(regionEntries||[]):[])].filter((item)=>
+    (category==='All'||item.category===category)&&search(item));
   const list=$('symbol-grid');
   list.replaceChildren();
   for (const [i,item] of all.slice(0,regionLimit).entries()) {
-    const build=(paint='#fff1dc')=>item.type?generated(item.name,item.type,paint):outlineSymbol(item.name,item.d,paint);
-    const mark=svg({...blank(),transparent:false,background:'#394d70',layers:[{...build(),size:73}]},{prefix:'emblem-'+i});
+    const build=(paint='#fff1dc')=>item.type?generated(item.name,item.type,paint):outlineSymbol(item.name,item.d || item,paint);
+    const color=swatchVariations[(i+(category==='Plants'?3:0))%swatchVariations.length];
+    const mark=svg({...blank(),ratio:'1:1',transparent:true,layers:[{...build(color),size:78}]},{prefix:'emblem-'+i});
     list.append(tile(item.name,mark,()=>addSymbol(build(initialPaint()))));
   }
-  if (!includeRegions||regionEntries) status.textContent=all.length?all.length+' symbols':'No matching symbols.';
+  status.textContent=error || (all.length?all.length+' symbols':'No matching symbols.');
   $('more-symbols').hidden=regionLimit>=all.length;
 }
-$('symbol-search').addEventListener('input',()=>{regionLimit=36;renderSymbols();});
-$('symbol-category').addEventListener('change',()=>{regionLimit=36;renderSymbols();});
-$('more-symbols').addEventListener('click',()=>{regionLimit+=36;renderSymbols();});
-for (const [id,entries] of [['field-grid',Object.entries(fields)],['shape-grid',Object.entries({...shapes,Star:'star',Crescent:'crescent',Sun:'sun',Cross:'cross',Polygon:'polygon'})]]) {
-  for (const [i,[name,value]] of entries.entries()) {
-    const make=(paint='#fff1dc')=>id==='field-grid'?normalizeLayer(field(name)):generated(name,value,paint);
-    const sample=make();
-    if (!isField(sample)) sample.size=65;
-    const preview={...blank(),background:'#394d70',layers:[sample]};
-    $(id).append(tile(name,svg(preview,{prefix:id+'-'+i}),()=>{
-      appendLayers([make(initialPaint())]);
+$('symbol-search').addEventListener('input',()=>{regionLimit=80;renderSymbols();});
+$('symbol-category').addEventListener('change',()=>{regionLimit=80;renderSymbols();});
+$('more-symbols').addEventListener('click',()=>{regionLimit+=80;renderSymbols();});
+const nativePatterns=Object.keys(fields).filter((name)=>!patternPresets.some((preset)=>preset.name.toLowerCase()===name.toLowerCase()))
+  .map((name)=>({name,category:'Basic fields',legacy:true}));
+const allPatterns=[...patternPresets,...nativePatterns];
+$('pattern-category').append(...[...new Set(allPatterns.map(({category})=>category))].map((name)=>new Option(name,name)));
+function renderPatterns() {
+  const query=$('pattern-search').value.trim().toLowerCase();
+  const group=$('pattern-category').value;
+  const matches=allPatterns.filter((item)=>(group==='All patterns'||item.category===group) &&
+    (item.name+' '+item.category+' '+(item.pattern?.mode || '')).toLowerCase().includes(query));
+  const list=$('field-grid');
+  list.replaceChildren();
+  for (const [i,item] of matches.entries()) {
+    const make=()=>item.legacy?normalizeLayer(field(item.name)):normalizeLayer({...object(item.name,'pattern'),colors:item.colors,pattern:item.pattern});
+    const preview={...blank(),background:'#244675',layers:[make()]};
+    const stripes=item.name.match(/^(Horizontal|Vertical) (\d+) stripes$/);
+    const caption=stripes ? stripes[2]+(stripes[1]==='Horizontal'?' bars':' pales') : item.name;
+    list.append(tile(item.name,svg(preview,{prefix:'pattern-preview-'+i}),()=>{
+      appendLayers([make()]);
       if (mobile.matches) showPanel('position');
-    }));
+    },caption));
   }
+  $('pattern-status').textContent=matches.length?matches.length+' patterns':'No matching patterns.';
+}
+$('pattern-search').addEventListener('input',renderPatterns);
+$('pattern-category').addEventListener('change',renderPatterns);
+for (const [i,[name,value]] of Object.entries({...shapes,Star:'star',Crescent:'crescent',Sun:'sun',Cross:'cross',Polygon:'polygon'}).entries()) {
+  const sample=generated(name,value);
+  sample.size=65;
+  const preview={...blank(),background:'#394d70',layers:[sample]};
+  $('shape-grid').append(tile(name,svg(preview,{prefix:'shape-preview-'+i}),()=>{
+    appendLayers([generated(name,value,initialPaint())]);
+    if (mobile.matches) showPanel('position');
+  }));
 }
 $('add-pattern').addEventListener('click',()=>{
   appendLayers([normalizeLayer({...object('Pattern','pattern','#ae1b39'),colors:['#ae1b39','#f5f3e6','#1f3053'],pattern:{mode:'Horizontal',count:3}})]);
@@ -1387,6 +1442,12 @@ $('project-input').addEventListener('change',async({target})=>{
 });
 for (const button of document.querySelectorAll('[data-close]')) button.addEventListener('click',()=>$(button.dataset.close).close());
 setupExport(()=>doc,notify);
+installColorPicker({recent:()=>colorsRecent,preview:(target,paint)=>{
+  const layer=target.closest('#color-selection, #properties') ? {...target.dataset} : null;
+  colorPreview=paint?{id:target.id,isGrid:target.dataset.grid==='color',layer,paint}:null;
+  draw();
+}});
+syncColorButtons(document);
 showPanel(activePanel,!mobile.matches);
 editor.inert=true;
 $('save-state').textContent='Opening project…';

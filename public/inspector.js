@@ -1,4 +1,6 @@
-import {fonts, generatorFields, layouts, patterns, repeatFields} from './artwork.js';
+import {countModes, patterns, stripeModes} from './patterns.js';
+import {colorButton} from './color-picker.js';
+import {fonts, generatorFields, layouts, repeatFields} from './artwork.js';
 import {baseSize, canRepeat, dimensions, escapes, isField, metrics} from './flags.js';
 
 export function numberInput(key,label,value,min,max,step=1,scope='property') {
@@ -21,7 +23,7 @@ const paired = (elements) => `<div class="pair">${elements.join('')}</div>`;
 function painting(layer) {
   return layer.colors.map((fill,i) => {
     const name = layer.colors.length === 1 ? 'Fill' : 'Color '+(i+1);
-    return `<div class="property-paint"><span>${name}</span><input type="color" aria-label="${name} picker" value="${fill}" data-paint="${i}"><input type="text" aria-label="${name} HEX or RGB" value="${fill}" data-exact="${i}" spellcheck="false"></div>`;
+    return `<div class="property-paint"><span>${name}</span>${colorButton(fill,name+' picker','data-paint="'+i+'"')}<input type="text" aria-label="${name} HEX or RGB" value="${fill}" data-exact="${i}" spellcheck="false"></div>`;
   }).join('');
 }
 
@@ -37,7 +39,7 @@ function gradientPanel(layer) {
   const gradient = layer.gradient;
   const select = selectInput('gradient-type','Paint',[['solid','Solid'],['linear','Linear gradient'],['radial','Radial gradient']],gradient?.type || 'solid');
   if (!gradient) return select;
-  const rows = gradient.stops.map(({color,offset},i)=>`<div class="stop-row"><input type="color" value="${color}" data-stop-color="${i}" aria-label="Stop ${i+1} color">${numberInput(i,'Position (%)',offset,0,100,1,'stop-position')}<button class="icon-button" type="button" data-remove-stop="${i}" aria-label="Delete stop ${i+1}" ${gradient.stops.length <= 2 ? 'disabled' : ''}>×</button></div>`).join('');
+  const rows = gradient.stops.map(({color,offset},i)=>`<div class="stop-row">${colorButton(color,'Stop '+(i+1)+' color','data-stop-color="'+i+'"')}${numberInput(i,'Position (%)',offset,0,100,1,'stop-position')}<button class="icon-button" type="button" data-remove-stop="${i}" aria-label="Delete stop ${i+1}" ${gradient.stops.length <= 2 ? 'disabled' : ''}>×</button></div>`).join('');
   return select+(gradient.type==='linear' ? numberInput('gradient-angle','Angle (°)',gradient.angle,0,360) : '')+rows+
     buttons([['add-stop','Add gradient stop']]);
 }
@@ -57,12 +59,19 @@ function layoutPanel(layout,source) {
     buttons([['change-source','Replace source symbol'],['split-repeat','Convert to individual layers']]));
 }
 function patternPanel(layer) {
-  const {mode,count,angle,width,offset,inset,weights} = layer.pattern;
-  const stripes = ['Horizontal','Vertical','Diagonal'].includes(mode);
+  const {mode,count,angle,width,offset,inset,weights,vertical,reverse,base} = layer.pattern;
+  const stripes = stripeModes.includes(mode);
+  const showDirection=['Bend','Double bend','Sunburst','Pinwheel','Gyronny'].includes(mode);
+  const canFlip=['Horizontal chevron','Bend','Double bend','Waves','Fimbriated waves','Sunburst','Checkerboard','Lozenges'].includes(mode);
+  const canRotate=['Checkerboard','Lozenges','Serrated edge','Scalloped edge','Indented border','Sunburst'].includes(mode);
+  const fillable=['Border','Diamond','Chevron','Canton'].includes(mode);
   return group('Pattern Maker',selectInput('mode','Layout',patterns,mode,'pattern')+
     (stripes ? paired([numberInput('count','Stripes',count,1,32,1,'pattern'),...(mode==='Diagonal' ? [numberInput('angle','Angle (°)',angle,-180,180,1,'pattern')] : [])]) : '')+
     (stripes && count>1 ? paired(weights.map((value,i)=>numberInput(i,'Stripe '+(i+1)+' weight',value,1,100,1,'weight'))) : '')+
-    (!stripes ? paired([numberInput('width', mode==='Border' ? 'Border width (%)' : 'Width (%)',width,1,95,1,'pattern'),numberInput(mode==='Border' ? 'inset' : 'offset',mode==='Border' ? 'Inset (%)' : 'Offset (%)',mode==='Border' ? inset : offset,mode==='Border' ? 0 : 1,mode==='Border' ? 45 : 99,1,'pattern')]) : ''));
+    (!stripes && mode!=='Solid' ? paired([numberInput('width', mode==='Border' ? 'Border width (%)' : 'Width (%)',width,1,95,1,'pattern'),numberInput(mode==='Border' ? 'inset' : 'offset',mode==='Border' ? 'Inset (%)' : 'Offset (%)',mode==='Border' ? inset : offset,mode==='Border' ? 0 : 1,mode==='Border' ? 45 : 99,1,'pattern'),...(countModes.includes(mode)?[numberInput('count','Repeats',count,2,32,1,'pattern')]:[]),...(showDirection?[numberInput('angle','Angle (°)',angle,-180,180,1,'pattern')]:[])]) : '')+
+    (canFlip?checkInput('reverse','Alternate or reverse layout',reverse,'pattern'):'')+
+    (canRotate?checkInput('vertical','Alternate orientation',vertical,'pattern'):'')+
+    (fillable?checkInput('base','Include background color',base,'pattern'):''));
 }
 function generatorPanel(layer) {
   const fields = generatorFields[layer.type];
@@ -110,7 +119,7 @@ export function propertiesMarkup(doc,layer,selection,alignTo) {
     painting(layer)+(!['vector','stroke','image'].includes(layer.type) ? gradientPanel(layer) : '')+
     (!isField(layer) && !['vector','image','stroke'].includes(layer.type) ? paired([
       numberInput('strokeWidth','Outline width',layer.strokeWidth ?? 0,0,25,.1),
-      `<label>Outline color<input type="color" data-property="stroke" value="${layer.stroke || '#191d26'}"></label>`,
+      `<div class="swatch-row">Outline color ${colorButton(layer.stroke || '#191d26','Outline color','data-property="stroke"')}</div>`,
     ]) : ''));
   const layout = layer.type==='repeat' ? layoutPanel(layer.layout,layer.source) : '';
   const pattern = layer.type==='pattern' ? patternPanel(layer) : '';

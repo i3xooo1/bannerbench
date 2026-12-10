@@ -85,18 +85,22 @@
           <div id="properties" class="properties" aria-label="Selected layer"></div>
         </section>
         <section data-section="fields" class="inspector-section" hidden>
-          <h2>Flag fields</h2>
+          <h2>Flag patterns</h2>
+          <label class="template-search spaced">Search patterns<input id="pattern-search" type="search" autocomplete="off" placeholder="Try waves or cross"></label>
+          <label class="pattern-category">Category<select id="pattern-category"><option>All patterns</option></select></label>
           <button class="button panel-button" id="add-pattern" type="button"><span data-icon="grid"></span>Pattern Maker</button>
-          <div class="tiles spaced" id="field-grid"></div>
+          <p class="panel-note" id="pattern-status" role="status"></p>
+          <div class="tiles catalog-tiles spaced" id="field-grid"></div>
         </section>
         <section data-section="symbols" class="inspector-section" hidden>
           <h2>Symbols</h2>
           <label class="template-search">Search symbols<input id="symbol-search" type="search" autocomplete="off"></label>
-          <label>Category<select id="symbol-category"><option>All</option><option>Common</option><option>Animals</option><option>Plants</option><option>Objects</option><option>Regions</option></select></label>
+          <label>Category<select id="symbol-category"><option>All</option><option>Common</option><option>Geometry</option><option>Heraldry</option><option>Animals</option><option>Plants</option><option>Objects</option><option>Astronomy</option><option>Regions</option></select></label>
           <p class="panel-note" id="symbols-status" role="status"></p>
-          <div class="tiles" id="symbol-grid"></div>
+          <div class="tiles catalog-tiles" id="symbol-grid"></div>
           <button class="button panel-button" id="more-symbols" hidden type="button">Show more</button>
           <button class="button panel-button" data-trigger-import type="button"><span data-icon="image"></span>Import image or SVG</button>
+          <details class="control-block"><summary>Symbol artwork credits</summary><p class="panel-note" id="symbol-credits">Glavier and Natural Earth. Additional credits appear when the symbol library loads.</p></details>
         </section>
         <section data-section="dynamic" class="inspector-section" hidden>
           <h2>Dynamic shapes</h2>
@@ -127,7 +131,7 @@
           <h2>Freehand drawing</h2>
           <button class="button panel-button" id="drawing-mode" type="button" aria-pressed="false"><span data-icon="edit"></span>Draw on canvas</button>
           <div class="pair spaced"><label>Brush size (px)<input id="brush-size" type="number" min="1" max="100" value="10"></label><label>Opacity (%)<input id="brush-opacity" type="number" min="1" max="100" value="100"></label></div>
-          <label class="swatch-row">Brush color <input id="brush-color" type="color" value="#16243e"></label>
+          <div class="swatch-row">Brush color <button id="brush-color" class="color-chip" type="button" data-color-picker value="#16243e" aria-label="Brush color" aria-haspopup="dialog"></button></div>
         </section>
         <section data-section="projects" class="inspector-section" hidden>
           <div class="section-heading"><h2>Projects</h2><button id="new-project" class="icon-button" type="button" data-icon="plus" aria-label="New project" title="New project"></button></div>
@@ -138,7 +142,7 @@
         <section data-section="colors" class="inspector-section" hidden>
           <h2>Colors</h2>
           <div id="color-selection"></div>
-          <div class="swatch-row"><label for="background">Background</label><input type="color" id="background"><label class="check"><input type="checkbox" id="transparent">Transparent</label></div>
+          <div class="swatch-row"><span>Background</span><button id="background" class="color-chip" type="button" data-color-picker value="#fff4e3" aria-label="Background color" aria-haspopup="dialog"></button><label class="check"><input type="checkbox" id="transparent">Transparent</label></div>
           <div class="control-block"><h3>Document colors</h3><div id="document-colors" class="palette-grid" aria-label="Document colors"></div></div>
           <label class="template-search spaced">Palette<select id="palette-family"></select></label>
           <div id="palette-grid" class="palette-grid" aria-label="Palette colors"></div>
