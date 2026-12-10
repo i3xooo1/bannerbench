@@ -16,7 +16,7 @@ No build step or application backend is needed.
 python3 -m http.server 8000 --directory public
 ~~~
 
-Open http://localhost:8000. In production, serve the contents of public/ from a static HTTPS virtual host. The hosted editor runs on Caddy.
+Open http://localhost:8000. In production, serve the contents of public/ from a static HTTPS virtual host. The hosted editor runs on Caddy. If the host sets a Content Security Policy, allow same-origin catalog reads with `connect-src 'self'` and local image previews with `img-src 'self' data: blob:`.
 
 ## License
 

@@ -49,7 +49,13 @@ function loadGrid() {
 function saveGrid() {
   try {localStorage.setItem('glavier:grid',JSON.stringify(grid));} catch { /* Canvas settings remain available this session. */ }
 }
-const colorsRecent = [];
+const colorsRecent = loadRecent();
+function loadRecent() {
+  try {
+    const stored=JSON.parse(localStorage.getItem('glavier:recent-colors') || '[]');
+    return Array.isArray(stored) ? stored.filter((value)=>parsePaint(value)===value && value!=='none').slice(0,8) : [];
+  } catch {return [];}
+}
 const basePalettes = {
   Standard:['#ffffff','#111111','#c81035','#ffcb05','#007a3d','#003f87','#16294d','#643b79'],
   Maritime:['#eeede6','#18294c','#325e7c','#c74744','#d2ad69','#285b5b'],
@@ -234,6 +240,7 @@ function renderInspector() {
   const paintLayer=unlocked().find((layer)=>layer.id===selected && layer.type!=='image') || unlocked().find((layer)=>layer.type!=='image');
   $('color-selection').innerHTML=colorPanel(paintLayer,selection.size>1,colorsRecent);
   for (const button of $('color-selection').querySelectorAll('[data-recent]')) button.style.setProperty('--swatch',button.dataset.recent);
+  if (activePanel==='colors') renderDocumentColors();
 }
 
 function layerButton(label,glyphName,action,id) {
@@ -404,6 +411,7 @@ function addRecent(value) {
   if (pos!==-1) colorsRecent.splice(pos,1);
   colorsRecent.unshift(value);
   colorsRecent.length=Math.min(8,colorsRecent.length);
+  try {localStorage.setItem('glavier:recent-colors',JSON.stringify(colorsRecent));} catch { /* Colors remain available this session. */ }
 }
 function finishPaint() {
   if (!previewPaint) return;
@@ -912,6 +920,7 @@ function showPanel(panel,open=true) {
   if (changed) $('tool-panel').querySelector('.panel-scroll').scrollTop=0;
   if (open && panel==='projects') renderProjects();
   if (open && panel==='symbols') renderSymbols();
+  if (open && panel==='colors') renderDocumentColors();
 }
 for (const button of panelTools) button.addEventListener('click',()=>{
   const panel=button.dataset.panel;
@@ -1168,24 +1177,32 @@ imageInput.addEventListener('change',async()=>{
   } catch(error) {notify(error.message || 'This image could not be opened.');}
 });
 
+function paletteButton(fill,label) {
+  const button=document.createElement('button');
+  button.type='button';
+  button.style.setProperty('--swatch',fill);
+  button.title=fill;
+  button.setAttribute('aria-label',label+' '+fill);
+  button.addEventListener('click',()=>{
+    if (unlocked().some((item)=>item.type!=='image'&&item.colors.length)) applyPaint(0,fill);
+    else commit(()=>{doc.background=fill;doc.transparent=false;});
+  });
+  return button;
+}
+function renderDocumentColors() {
+  const fills=doc.layers.flatMap((layer)=>[
+    ...layer.colors,
+    ...(layer.strokeWidth ? [layer.stroke] : []),
+    ...(layer.gradient?.stops ?? []).map(({color:fill})=>fill),
+  ]);
+  if (!doc.transparent) fills.unshift(doc.background);
+  $('document-colors').replaceChildren(...[...new Set(fills)].slice(0,32).map((fill)=>paletteButton(fill,'Use document color')));
+}
 function renderPalettes(active=$('palette-family').value || 'Standard') {
   const select=$('palette-family');
   select.replaceChildren(...Object.keys(palettes).map((name)=>new Option(name,name)));
   select.value=Object.hasOwn(palettes,active)?active:'Standard';
-  const list=$('palette-grid');
-  list.replaceChildren();
-  for (const fill of palettes[select.value]) {
-    const button=document.createElement('button');
-    button.type='button';
-    button.style.setProperty('--swatch',fill);
-    button.title=fill;
-    button.setAttribute('aria-label','Use palette color '+fill);
-    button.addEventListener('click',()=>{
-      if (unlocked().some((item)=>item.type!=='image'&&item.colors.length)) applyPaint(0,fill);
-      else commit(()=>{doc.background=fill;doc.transparent=false;});
-    });
-    list.append(button);
-  }
+  $('palette-grid').replaceChildren(...palettes[select.value].map((fill)=>paletteButton(fill,'Use palette color')));
 }
 $('palette-family').addEventListener('change',({target})=>renderPalettes(target.value));
 $('save-palette').addEventListener('click',()=>{
@@ -1264,7 +1281,9 @@ function projectCard(record) {
   preview.className='thumb';
   try {
     // Keep the list responsive for projects with hundreds of paths or many photos.
-    const lightweight={...flag,layers:flag.layers.filter((layer)=>layer.type!=='image'&&layer.type!=='vector').slice(0,32)};
+    const base=flag.layers.findLastIndex((layer)=>layer.fit && !layer.hidden);
+    const visible=flag.layers.filter((layer,index)=>index>=base && !layer.hidden);
+    const lightweight={...flag,layers:visible.filter((layer)=>layer.fit || layer.type!=='image'&&layer.type!=='vector').slice(0,32)};
     preview.innerHTML=svg(normalize(lightweight),{prefix:'project-'+id});
     if (flag.layers.length && !lightweight.layers.length) {
       preview.style.background=flag.background;
