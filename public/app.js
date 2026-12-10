@@ -12,7 +12,7 @@ const $ = (id) => document.getElementById(id);
 const editor = $('editor');
 const drawing = $('flag');
 const stage = $('drawing-area');
-const mobile = matchMedia('(max-width: 720px)');
+const mobile = matchMedia('(max-width: 720px), (hover: none) and (pointer: coarse) and (max-height: 540px)');
 const selection = new Set();
 const history = [];
 const future = [];
@@ -910,6 +910,11 @@ function endPointer(event) {
 for (const event of ['pointerup','pointercancel','lostpointercapture']) stage.addEventListener(event,endPointer);
 function textEntry(node) { return node instanceof Element && Boolean(node.closest('input,select,textarea,[contenteditable],dialog')); }
 document.addEventListener('keydown',(event)=>{
+  if (event.key==='Escape' && !event.defaultPrevented && mobile.matches && !toolPanel.hidden && !document.querySelector('dialog[open]')) {
+    event.preventDefault();
+    closeMobilePanel();
+    return;
+  }
   if (textEntry(event.target)) return;
   const key=event.key.toLowerCase();
   const command=event.ctrlKey||event.metaKey;
@@ -940,11 +945,12 @@ window.addEventListener('blur',()=>{space=false;stage.classList.remove('pan-acti
 const panelTools=[...document.querySelectorAll('[data-panel]')];
 const sections=[...document.querySelectorAll('[data-section]')];
 const categories=[...document.querySelectorAll('[data-category]')];
+const toolPanel=$('tool-panel');
 function showPanel(panel,open=true) {
   const changed=activePanel!==panel;
   activePanel=panel;
   editor.classList.toggle('panel-open',open);
-  $('tool-panel').hidden=!open;
+  toolPanel.hidden=!open;
   for (const section of sections) section.hidden=section.dataset.section!==panel;
   for (const button of panelTools) {
     button.setAttribute('aria-controls','tool-panel');
@@ -953,17 +959,29 @@ function showPanel(panel,open=true) {
   $('template-nav').hidden=!open||panel!=='templates';
   $('panel-toggle').setAttribute('aria-expanded',String(open));
   $('panel-toggle').setAttribute('aria-label',open?'Hide tool panel':'Show tool panel');
-  if (changed) $('tool-panel').querySelector('.panel-scroll').scrollTop=0;
+  if (changed) {
+    const controls=panelTools.filter((button)=>button.dataset.panel===panel);
+    $('panel-title').textContent=(controls.find((button)=>button.classList.contains('tool')) || controls[0]).textContent.trim();
+    toolPanel.querySelector('.panel-scroll').scrollTop=0;
+  }
   if (open && panel==='projects') renderProjects();
   if (open && panel==='symbols') renderSymbols();
   if (open && panel==='fields' && !$('field-grid').children.length) renderPatterns();
   if (open && panel==='colors') renderDocumentColors();
 }
+function closeMobilePanel() {
+  if (activePanel==='symbols') {newField=false;replacingSource=null;}
+  const trigger=panelTools.find((button)=>button.dataset.panel===activePanel && button.getClientRects().length);
+  showPanel(activePanel,false);
+  (trigger || stage).focus({preventScroll:true});
+}
 for (const button of panelTools) button.addEventListener('click',()=>{
   const panel=button.dataset.panel;
-  const collapse=button.classList.contains('tool') && activePanel===panel && editor.classList.contains('panel-open');
-  showPanel(panel,!collapse);
+  const collapse=(mobile.matches || button.classList.contains('tool')) && activePanel===panel && !toolPanel.hidden;
+  if (collapse && mobile.matches) closeMobilePanel();
+  else showPanel(panel,!collapse);
 });
+$('close-panel').addEventListener('click',closeMobilePanel);
 $('panel-toggle').addEventListener('click',()=>showPanel(activePanel,!editor.classList.contains('panel-open')));
 mobile.addEventListener('change',({matches})=>showPanel(activePanel,!matches));
 
@@ -1033,7 +1051,10 @@ async function applyTemplate(entry) {
       if (artwork.emblems) notify(artwork.emblems===1?'Emblem added as a movable layer.':artwork.emblems+' movable emblem layers added.');
 
     }
-    if (mobile.matches) showPanel('templates',false);
+    if (mobile.matches && activePanel==='templates' && !toolPanel.hidden) {
+      showPanel('templates',false);
+      stage.focus({preventScroll:true});
+    }
     status.textContent='Opened '+entry.title;
   } catch (error) { status.textContent=error.message || 'Could not open this flag.'; }
   finally {usingTemplate=false;}
@@ -1078,6 +1099,10 @@ for (const [index,[name,styles]] of Object.entries(randomStyles).entries()) {
 function randomize() {
   if (!enabledStyles.size) {category('random');notify('Select at least one random style.');return;}
   replace(randomFlag([...enabledStyles]));
+  if (mobile.matches && activePanel==='templates' && !toolPanel.hidden) {
+    showPanel('templates',false);
+    stage.focus({preventScroll:true});
+  }
 }
 $('surprise').addEventListener('click',randomize);
 $('quick-random').addEventListener('click',randomize);

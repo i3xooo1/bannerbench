@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
   <meta name="description" content="Design and export your own flag with Glavier, an open-source flag editor.">
   <meta name="theme-color" content="#24282f">
   <title>Glavier — Flag Editor</title>
@@ -56,6 +56,10 @@
       <button class="tool" type="button" data-panel="help" aria-controls="tool-panel"><span data-icon="help"></span>How-to</button>
     </nav>
     <aside class="tool-panel" id="tool-panel" aria-label="Tool options">
+      <div class="panel-header">
+        <strong id="panel-title">Templates</strong>
+        <button class="button" id="close-panel" type="button"><span data-icon="close"></span>Close</button>
+      </div>
       <div class="panel-scroll">
         <section data-section="templates">
           <div class="panel-tabs" aria-label="Template collection">
