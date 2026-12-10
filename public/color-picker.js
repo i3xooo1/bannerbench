@@ -1,6 +1,6 @@
 import {parsePaint} from './vector.js';
 
-const palette = ['#ffffff','#f5f0dc','#ffce00','#e88721','#cf1126','#912e6a','#5b398b','#002b7f','#2a8fcb','#158650','#14233a','#111111'];
+export const standardColors = ['#ffffff','#808080','#000000','#d50000','#f06400','#ffd000','#008b3d','#008080','#00a8c6','#0050d0','#102752','#702cad'];
 const clamp=(value,min=0,max=1)=>Math.max(min,Math.min(max,value));
 const rgbOf=(paint)=>paint.slice(1).match(/../g).map((part)=>parseInt(part,16));
 const toHex=(channels)=>'#'+channels.map((value)=>Math.round(value).toString(16).padStart(2,'0')).join('');
@@ -82,7 +82,7 @@ export function installColorPicker({recent=()=>[],preview=()=>{}}={}) {
     hex.removeAttribute('aria-invalid');
     dialog.querySelector('h2').textContent=button.getAttribute('aria-label')?.replace(/ picker$/,'') || 'Color';
     swatches.replaceChildren();
-    for (const value of new Set([...palette,...recent()].slice(0,22))) {
+    for (const value of new Set([...standardColors,...recent()].slice(0,22))) {
       const chip=document.createElement('button');
       chip.type='button';
       chip.className='color-chip';

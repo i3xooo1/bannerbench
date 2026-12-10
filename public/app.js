@@ -1,5 +1,5 @@
 import {patternPresets} from './patterns.js';
-import {colorButton, installColorPicker, syncColorButtons} from './color-picker.js';
+import {colorButton, installColorPicker, standardColors, syncColorButtons} from './color-picker.js';
 import {MAX_LAYERS, blank, canRepeat, clone, color, copiesOf, dimensions, escapes, field, fields, isField, metrics, normalize, normalizeLayer, num, object, openingFlag, randomFlag, randomStyles, shapes, svg, templateRegions, templates, uid} from './flags.js';
 import {generatorFields, gridDefaults, readFields, repeatSettings, shapeDefaults} from './artwork.js';
 import {parsePaint, readSvg} from './vector.js';
@@ -60,10 +60,10 @@ function loadRecent() {
   } catch {return [];}
 }
 const basePalettes = {
-  Standard:['#ffffff','#111111','#c81035','#ffcb05','#007a3d','#003f87','#16294d','#643b79'],
-  Maritime:['#eeede6','#18294c','#325e7c','#c74744','#d2ad69','#285b5b'],
-  Heraldic:['#a61632','#f4e8cf','#174480','#d5a635','#215b48','#202124'],
-  Earth:['#f2e5c8','#364733','#a44132','#b07737','#383646','#203a45'],
+  Standard:standardColors,
+  Maritime:['#ffffff','#002b5c','#0067a8','#c8102e','#e6a500','#006c67'],
+  Heraldic:['#a00024','#ffffff','#003b80','#e6a600','#00603d','#111111'],
+  Earth:['#c48a31','#364733','#a44132','#97531e','#383646','#203a45'],
 };
 const palettes = Object.assign(Object.create(null),basePalettes,loadPalettes());
 function loadPalettes() {
@@ -1108,11 +1108,11 @@ $('surprise').addEventListener('click',randomize);
 $('quick-random').addEventListener('click',randomize);
 
 function initialPaint() {
-  if (doc.layers.length || doc.transparent) return '#fff1dc';
+  if (doc.layers.length || doc.transparent) return '#ffffff';
   const [r,g,b]=doc.background.slice(1).match(/../g).map((channel)=>parseInt(channel,16));
-  return r*.2126+g*.7152+b*.0722>140 ? '#263955' : '#fff1dc';
+  return r*.2126+g*.7152+b*.0722>140 ? '#111111' : '#ffffff';
 }
-function generated(name,type,paint='#fff1dc') {
+function generated(name,type,paint='#ffffff') {
   const layer=object(name,type,paint,50,50,34);
   if (generatorFields[type]) layer.generator=readFields({},generatorFields[type]);
   return normalizeLayer(layer);
@@ -1209,7 +1209,7 @@ function renderPatterns() {
   list.replaceChildren();
   for (const [i,item] of matches.entries()) {
     const make=()=>item.legacy?normalizeLayer(field(item.name)):normalizeLayer({...object(item.name,'pattern'),colors:item.colors,pattern:item.pattern});
-    const preview={...blank(),background:'#244675',layers:[make()]};
+    const preview={...blank(),background:'#003d8f',layers:[make()]};
     const stripes=item.name.match(/^(Horizontal|Vertical) (\d+) stripes$/);
     const caption=stripes ? stripes[2]+(stripes[1]==='Horizontal'?' bars':' pales') : item.name;
     list.append(tile(item.name,svg(preview,{prefix:'pattern-preview-'+i}),()=>{
@@ -1224,14 +1224,14 @@ $('pattern-category').addEventListener('change',renderPatterns);
 for (const [i,[name,value]] of Object.entries({...shapes,Star:'star',Crescent:'crescent',Sun:'sun',Cross:'cross',Polygon:'polygon'}).entries()) {
   const sample=generated(name,value);
   sample.size=65;
-  const preview={...blank(),background:'#394d70',layers:[sample]};
+  const preview={...blank(),background:'#003d8f',layers:[sample]};
   $('shape-grid').append(tile(name,svg(preview,{prefix:'shape-preview-'+i}),()=>{
     appendLayers([generated(name,value,initialPaint())]);
     if (mobile.matches) showPanel('position');
   }));
 }
 $('add-pattern').addEventListener('click',()=>{
-  appendLayers([normalizeLayer({...object('Pattern','pattern','#ae1b39'),colors:['#ae1b39','#f5f3e6','#1f3053'],pattern:{mode:'Horizontal',count:3}})]);
+  appendLayers([normalizeLayer({...object('Pattern','pattern','#c8102e'),colors:['#c8102e','#ffffff','#003d8f'],pattern:{mode:'Horizontal',count:3}})]);
   showPanel('position');
 });
 $('new-star-field').addEventListener('click',()=>{

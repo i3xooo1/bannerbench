@@ -3,7 +3,7 @@ import {advancedPattern, advancedPatterns, patternColorCount, patterns, stripeMo
 import {cleanVector, safeId, vectorColors, vectorMarkup} from './vector.js';
 
 export const MAX_LAYERS = 600;
-const colors = ['#253e99', '#f9eee0', '#ed714e', '#15234a', '#f4bc55', '#23755a', '#812b4b'];
+const colors = ['#003d8f', '#ffffff', '#d84300', '#102752', '#ffd000', '#00843d', '#74133e'];
 export const silhouettes = ['rectangle', 'swallowtail', 'pennant', 'diamond', 'circle', 'shield', 'rounded', 'tapered', 'banner'];
 export const ratios = ['3:2', '2:1', '5:3', '4:3', '1:1'];
 export const fields = {
@@ -48,7 +48,7 @@ export const escapes = (value) => String(value).replace(/[&<>"']/g, (character) 
 export const clone = (document) => structuredClone(document);
 export function blank() {
   return { title: 'Untitled flag', ratio: '3:2', customWidth: 3, customHeight: 2,
-    silhouette: 'rectangle', background: '#fff4e3', transparent: false, shapeOptions: {...shapeDefaults}, layers: [] };
+    silhouette: 'rectangle', background: '#ffffff', transparent: false, shapeOptions: {...shapeDefaults}, layers: [] };
 }
 export function field(name, fills = colors) {
   const [type, , count] = fields[name];

@@ -100,8 +100,8 @@ export function advancedPattern(layer,w,h,outline) {
   return '';
 }
 
-const blue='#173f88', gold='#f6c640', red='#b92736', cream='#fff7dc', green='#23764c', black='#202630', pale='#77a9d0';
-const bands=[[blue,gold],[red,cream],[green,cream],[red,gold],[blue,cream],[red,gold,green],[blue,cream,red],[black,gold,red],[green,cream,blue],[pale,gold,blue]];
+const blue='#003d8f', gold='#ffd000', red='#c8102e', white='#ffffff', green='#00843d', black='#151515', cyan='#008db8';
+const bands=[[blue,gold],[red,white],[green,white],[red,gold],[blue,white],[red,gold,green],[blue,white,red],[black,gold,red],[green,white,blue],[cyan,gold,blue]];
 export const patternPresets=[];
 function preset(name,category,mode,colors,settings={}) {
   patternPresets.push({name,category,colors,pattern:{mode,count:colors.length,base:true,...settings}});
@@ -113,9 +113,9 @@ for (const [axis,category] of [['Horizontal','Stripes'],['Vertical','Stripes']])
     preset(title+' '+n+' stripes',category,axis,palette,{count:n});
   }
   preset(title+' wide center',category,axis,[blue,gold,red],{weights:[1,3,1]});
-  preset(title+' thin center',category,axis,[green,cream,blue],{weights:[4,1,4]});
-  preset(title+' edge trim',category,axis,[cream,blue,gold,blue,cream],{weights:[1,4,1,4,1]});
-  preset(title+' offset tricolor',category,axis,[red,cream,blue],{weights:[5,2,3]});
+  preset(title+' thin center',category,axis,[green,white,blue],{weights:[4,1,4]});
+  preset(title+' edge trim',category,axis,[white,blue,gold,blue,white],{weights:[1,4,1,4,1]});
+  preset(title+' offset tricolor',category,axis,[red,white,blue],{weights:[5,2,3]});
 }
 preset('Solid field','Blocks and borders','Solid',[blue]);
 for (const [i,angle] of [-55,-45,-25,25,45,55].entries()) {
@@ -126,41 +126,41 @@ const set=(category,items)=>{
   for (const [name,mode,colors,settings={}] of items) preset(name,category,mode,colors,settings);
 };
 set('Crosses',[
-  ['Centered cross','Cross',[gold,blue],{width:23}],['Nordic cross','Nordic cross',[cream,red],{width:18}],['Offset Nordic cross','Nordic cross',[gold,green],{offset:30,width:15}],
-  ['Narrow cross','Cross',[cream,blue],{width:8}],['Broad cross','Cross',[green,gold],{width:38}],['Outlined cross','Fimbriated cross',[blue,cream,red],{width:27}],
-  ['Outlined Nordic cross','Fimbriated cross',[red,cream,blue],{offset:34,width:28}],['Gold outlined cross','Fimbriated cross',[green,gold,black],{width:35}],
-  ['Saltire','Saltire',[cream,blue],{width:20}],['Narrow saltire','Saltire',[red,cream],{width:10}],['Outlined saltire','Fimbriated saltire',[green,gold,red],{width:26}],
-  ['Quartered cross','Quartered cross',[blue,red,cream],{width:18}],['Cross and saltire','Cross and saltire',[blue,cream,red],{width:23}],
+  ['Centered cross','Cross',[gold,blue],{width:23}],['Nordic cross','Nordic cross',[white,red],{width:18}],['Offset Nordic cross','Nordic cross',[gold,green],{offset:30,width:15}],
+  ['Narrow cross','Cross',[white,blue],{width:8}],['Broad cross','Cross',[green,gold],{width:38}],['Outlined cross','Fimbriated cross',[blue,white,red],{width:27}],
+  ['Outlined Nordic cross','Fimbriated cross',[red,white,blue],{offset:34,width:28}],['Gold outlined cross','Fimbriated cross',[green,gold,black],{width:35}],
+  ['Saltire','Saltire',[white,blue],{width:20}],['Narrow saltire','Saltire',[red,white],{width:10}],['Outlined saltire','Fimbriated saltire',[green,gold,red],{width:26}],
+  ['Quartered cross','Quartered cross',[blue,red,white],{width:18}],['Cross and saltire','Cross and saltire',[blue,white,red],{width:23}],
   ['Diagonal quarters','Triangular quarters',[blue,gold,blue,gold],{offset:50}],['Four-way diagonals','Triangular quarters',[red,gold,green,blue],{offset:50}],
 ]);
 set('Hoists and bends',[
-  ['Hoist triangle','Chevron',[gold,blue],{offset:38}],['Deep hoist triangle','Chevron',[cream,blue],{offset:79}],
-  ['Double hoist chevron','Horizontal chevron',[blue,cream,red],{offset:70}],['Narrow hoist chevron','Horizontal chevron',[gold,blue,cream],{offset:37}],
+  ['Hoist triangle','Chevron',[gold,blue],{offset:38}],['Deep hoist triangle','Chevron',[white,blue],{offset:79}],
+  ['Double hoist chevron','Horizontal chevron',[blue,white,red],{offset:70}],['Narrow hoist chevron','Horizontal chevron',[gold,blue,white],{offset:37}],
   ['Tall chevron','Vertical chevron',[gold,blue,red],{offset:74}],['Fly chevron','Horizontal chevron',[red,blue,gold],{offset:66,reverse:true}],
-  ['Fimbriated Y','Y field',[red,cream,blue],{width:24,offset:45}],['Pall','Pall',[green,gold,black],{width:30,offset:44}],
-  ['Diagonal sash','Bend',[blue,gold,red],{width:20,angle:32}],['Rising sash','Bend',[green,gold,cream],{width:17,angle:-31}],
+  ['Fimbriated Y','Y field',[red,white,blue],{width:24,offset:45}],['Pall','Pall',[green,gold,black],{width:30,offset:44}],
+  ['Diagonal sash','Bend',[blue,gold,red],{width:20,angle:32}],['Rising sash','Bend',[green,gold,white],{width:17,angle:-31}],
   ['Double diagonal sash','Double bend',[blue,gold,red],{width:10,angle:38}],['Reversed double sash','Double bend',[gold,red,green],{width:11,angle:-44}],
-  ['Hoist pinstripes','Hoist stripes',[blue,gold,cream],{width:20,count:6}],['Fly pinstripes','End stripes',[gold,blue,red],{width:24,count:8}],
+  ['Hoist pinstripes','Hoist stripes',[blue,gold,white],{width:20,count:6}],['Fly pinstripes','End stripes',[gold,blue,red],{width:24,count:8}],
 ]);
 set('Blocks and borders',[
   ['Canton','Canton',[red,blue],{offset:44,width:48}],['Small canton','Canton',[gold,blue],{offset:29,width:35}],
-  ['Quartered field','Quarters',[blue,gold,cream,red]],['Alternating quarters','Quarters',[gold,blue,blue,gold]],
+  ['Quartered field','Quarters',[blue,gold,white,red]],['Alternating quarters','Quarters',[gold,blue,blue,gold]],
   ['Diamond','Diamond',[gold,blue]],['Two pale crossbars','Pales and bars',[red,gold,blue],{width:18,offset:36}],
-  ['Large checkerboard','Checkerboard',[red,cream,blue],{count:6}],['Small checkerboard','Checkerboard',[blue,gold,red],{count:13}],
-  ['Three-color checkerboard','Checkerboard',[red,cream,blue],{count:8,reverse:true}],
-  ['Bavarian diamonds','Lozenges',[cream,blue,gold],{count:7,vertical:true}],['Three-color lozenges','Lozenges',[blue,gold,red],{count:5,reverse:true}],
+  ['Large checkerboard','Checkerboard',[red,white,blue],{count:6}],['Small checkerboard','Checkerboard',[blue,gold,red],{count:13}],
+  ['Three-color checkerboard','Checkerboard',[red,white,blue],{count:8,reverse:true}],
+  ['Bavarian diamonds','Lozenges',[white,blue,gold],{count:7,vertical:true}],['Three-color lozenges','Lozenges',[blue,gold,red],{count:5,reverse:true}],
   ['Diagonal corners','Corner triangles',[blue,gold,green],{offset:45,width:37}],['Large diagonal corners','Corner triangles',[gold,blue,red],{offset:67,width:66}],
-  ['Trapezoidal field','Trapezoids',[red,cream,green],{offset:36}],['Stepped diagonal bands','Stepped bands',[blue,gold,red],{count:9}],
-  ['Border','Border',[gold,blue],{width:8}],['Inset border','Border',[cream,blue],{width:3,inset:10}],
+  ['Trapezoidal field','Trapezoids',[red,white,green],{offset:36}],['Stepped diagonal bands','Stepped bands',[blue,gold,red],{count:9}],
+  ['Border','Border',[gold,blue],{width:8}],['Inset border','Border',[white,blue],{width:3,inset:10}],
   ['Bordure','Bordure and field',[red,gold],{width:17}],['Inset panel','Inset panel',[blue,gold],{width:15}],
 ]);
 set('Waves and rays',[
-  ['Serrated hoist','Serrated edge',[red,cream],{offset:34,count:5,width:19}],['Fine serrations','Serrated edge',[red,gold],{offset:29,count:11,width:17}],
+  ['Serrated hoist','Serrated edge',[red,white],{offset:34,count:5,width:19}],['Fine serrations','Serrated edge',[red,gold],{offset:29,count:11,width:17}],
   ['Serrated horizontal division','Serrated edge',[red,gold],{offset:47,count:12,width:17,vertical:true}],['Indented edge','Indented border',[gold,blue],{offset:92,count:12,width:14}],
-  ['Scalloped hoist','Scalloped edge',[blue,cream],{offset:42,count:5,width:22}],['Scalloped division','Scalloped edge',[gold,blue],{offset:50,count:7,width:23,vertical:true}],
-  ['Wave bands','Waves',[blue,cream],{count:8,width:12}],['Broad coastal waves','Waves',[blue,gold],{count:4,width:20}],
-  ['Ripples','Waves',[red,cream],{count:12,width:9,reverse:true}],['Outlined waves','Fimbriated waves',[blue,cream,red],{count:7,width:16,reverse:true}],
-  ['Rising sun rays','Sunburst',[blue,gold,cream],{count:16,width:58,offset:36}],['Hoist sun rays','Sunburst',[red,gold,cream],{count:13,width:54,reverse:true}],
-  ['High sun rays','Sunburst',[blue,cream,gold],{count:19,width:52,vertical:true}],['Pinwheel','Pinwheel',[blue,gold,cream],{count:8,width:56,angle:18}],
+  ['Scalloped hoist','Scalloped edge',[blue,white],{offset:42,count:5,width:22}],['Scalloped division','Scalloped edge',[gold,blue],{offset:50,count:7,width:23,vertical:true}],
+  ['Wave bands','Waves',[blue,white],{count:8,width:12}],['Broad coastal waves','Waves',[blue,gold],{count:4,width:20}],
+  ['Ripples','Waves',[red,white],{count:12,width:9,reverse:true}],['Outlined waves','Fimbriated waves',[blue,white,red],{count:7,width:16,reverse:true}],
+  ['Rising sun rays','Sunburst',[blue,gold,white],{count:16,width:58,offset:36}],['Hoist sun rays','Sunburst',[red,gold,white],{count:13,width:54,reverse:true}],
+  ['High sun rays','Sunburst',[blue,white,gold],{count:19,width:52,vertical:true}],['Pinwheel','Pinwheel',[blue,gold,white],{count:8,width:56,angle:18}],
   ['Two-tone gyronny','Gyronny',[blue,gold,blue],{count:8,width:98,angle:24}],['Three-tone gyronny','Gyronny',[black,gold,red],{count:12,width:96,angle:18}],
 ]);
