@@ -1,30 +1,68 @@
-import { blank, clone, color, dimensions, escapes, field, fields, isField, normalize, num, object, openingFlag, randomFlag, randomStyles, shapes, svg, symbols, templateRegions, templates, uid } from './flags.js';
+import {MAX_LAYERS, blank, canRepeat, clone, color, copiesOf, dimensions, escapes, field, fields, isField, metrics, normalize, normalizeLayer, num, object, openingFlag, randomFlag, randomStyles, shapes, svg, symbols, templateRegions, templates, uid} from './flags.js';
+import {generatorFields, gridDefaults, readFields, repeatSettings, shapeDefaults} from './artwork.js';
+import {parsePaint, readSvg} from './vector.js';
+import {artFor, flagCatalog, importedVector, originalSymbols, outlineSymbol, regionCatalog} from './library.js';
+import {checkInput, colorPanel, dimensionEdit, numberInput, propertiesMarkup} from './inspector.js';
+import {makeProject, openLibrary, projectList, restoreProject, setActive, writeProject} from './projects.js';
+import {downloadBlob, fileStem, setupExport} from './export.js';
 
 const $ = (id) => document.getElementById(id);
-const storageKey = 'bannerbench:v1';
-const projectInput = $('project-input');
-const imageInput = $('image-input');
-const drawing = $('flag');
 const editor = $('editor');
+const drawing = $('flag');
+const stage = $('drawing-area');
 const mobile = matchMedia('(max-width: 720px)');
+const selection = new Set();
 const history = [];
 const future = [];
-const selection = new Set();
-let doc = clone(openingFlag);
+let doc = normalize(openingFlag);
 let selected = null;
-let guides = false;
-let snap = false;
 let activePanel = 'templates';
 let activeCategory = 'random';
+let documentLibrary;
+let currentProject;
+let queuedWrite = Promise.resolve();
+let stateVersion = 0;
+let noticeTimer;
 let drag = null;
-let messageTimer;
-try {
-  const saved = localStorage.getItem(storageKey);
-  if (saved) doc = normalize(JSON.parse(saved));
-} catch {
-  $('save-state').textContent = 'Previous project could not be loaded';
-}
+let smartLines = null;
+let replacingSource = null;
+let newField = false;
+let alignTo = 'selection';
+let drawEnabled = false;
+let space = false;
+let previewPaint = null;
+let dragLayer = null;
 
+const grid = loadGrid();
+function loadGrid() {
+  let previous;
+  try {previous=JSON.parse(localStorage.getItem('glavier:grid') || 'null');} catch {return {...gridDefaults};}
+  if (!previous) return {...gridDefaults};
+  return {
+    ...gridDefaults,visible:previous.visible===true,columns:Math.round(num(previous.columns,1,48,6)),
+    rows:Math.round(num(previous.rows,1,48,4)),diagonal:previous.diagonal===true,
+    color:color(previous.color,gridDefaults.color),width:num(previous.width,1,8,1),
+    opacity:num(previous.opacity,5,100,55),snap:previous.snap===true,snapGrid:previous.snapGrid!==false,
+    snapEdges:previous.snapEdges!==false,snapObjects:previous.snapObjects!==false,
+  };
+}
+function saveGrid() {
+  try {localStorage.setItem('glavier:grid',JSON.stringify(grid));} catch { /* Canvas settings remain available this session. */ }
+}
+const colorsRecent = [];
+const basePalettes = {
+  Standard:['#ffffff','#111111','#c81035','#ffcb05','#007a3d','#003f87','#16294d','#643b79'],
+  Maritime:['#eeede6','#18294c','#325e7c','#c74744','#d2ad69','#285b5b'],
+  Heraldic:['#a61632','#f4e8cf','#174480','#d5a635','#215b48','#202124'],
+  Earth:['#f2e5c8','#364733','#a44132','#b07737','#383646','#203a45'],
+};
+const palettes = Object.assign(Object.create(null),basePalettes,loadPalettes());
+function loadPalettes() {
+  try {
+    const entries = JSON.parse(localStorage.getItem('glavier:palettes') || '{}');
+    return Object.fromEntries(Object.entries(entries).filter(([,list]) => Array.isArray(list) && list.length && list.every((item) => parsePaint(item) === item && item !== 'none')));
+  } catch { return {}; }
+}
 const strokes = {
   layers: 'm2 7 10-5 10 5-10 5-10-5zm0 5 10 5 10-5M2 17l10 5 10-5',
   globe: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM2 12h20M12 2c4 4 4 16 0 20-4-4-4-16 0-20z',
@@ -50,595 +88,1294 @@ const strokes = {
   grid: 'M4 4h16v16H4zM4 12h16M12 4v16', up: 'm6 14 6-6 6 6', down: 'm6 10 6 6 6-6', right: 'M4 12h15m-6-6 6 6-6 6',
   folder: 'M3 6h7l2 3h9v11H3z', external: 'M14 4h6v6m0-6-8 8m6 1v7H4V6h7', close: 'm6 6 12 12m0-12L6 18', eye: 'M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6zm10-2a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
   hide: 'm4 4 16 16M3 12s3-6 9-6 9 6 9 6a15 15 0 0 1-2 2.5M6 16a11 11 0 0 0 6 2 10 10 0 0 0 3-.45',
+  copy: 'M8 8h12v12H8zM16 8V4H4v12h4',
+  trash: 'M4 7h16M6 7l1 14h10l1-14M9 7V4h6v3m-5 4v6m4-6v6',
+  edit: 'm4 17 11-11 3 3L7 20H4zm10-10 3-3 3 3-3 3',
+  lock: 'M6 11h12v10H6zM8 11V8a4 4 0 1 1 8 0v3m-4 4v2',
+  unlock: 'M6 11h12v10H6zM8 11V8a4 4 0 0 1 7-2m-3 9v2',
+  dots: 'M5 12h.01m7 0h.01m7 0h.01',
 };
 const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="${strokes[name]}"/></svg>`;
-document.querySelectorAll('[data-icon]').forEach((element) => {
-  element.classList.add('icon-host');
-  element.insertAdjacentHTML('beforeend', `<span class="icon">${icon(element.dataset.icon)}</span>`);
+const glyph = (name) => `<span class="icon">${icon(name)}</span>`;
+document.querySelectorAll('[data-icon]').forEach((node) => {
+  node.classList.add('icon-host');
+  node.insertAdjacentHTML('beforeend',glyph(node.dataset.icon));
 });
 
-function save() {
-  try {
-    localStorage.setItem(storageKey, JSON.stringify(doc));
-    $('save-state').textContent = 'Saved in this browser';
-  } catch {
-    $('save-state').textContent = 'Browser storage is full or unavailable. Save a project file to keep your changes.';
-  }
-}
 function notify(text) {
-  clearTimeout(messageTimer);
+  clearTimeout(noticeTimer);
   $('notice').textContent = text;
   $('notice').hidden = false;
-  messageTimer = setTimeout(() => { $('notice').hidden = true; }, 4400);
+  noticeTimer = setTimeout(() => { $('notice').hidden = true; },4300);
 }
-function remember(previous) {
-  history.push(previous);
-  if (history.length > 40) history.shift();
-  future.length = 0;
-}
-function edit(update, nextSelection = selected) {
-  const previous = clone(doc);
-  update();
-  if (nextSelection !== selected) setSelection(nextSelection);
-  if (JSON.stringify(previous) !== JSON.stringify(doc)) {
-    remember(previous);
-    save();
+function persist() {
+  stateVersion++;
+  if (!documentLibrary || !currentProject) {
+    $('save-state').textContent = 'Save a project file to keep these changes';
+    return;
   }
+  const record = {...currentProject,doc:clone(doc),updated:Date.now()};
+  currentProject = record;
+  const version = stateVersion;
+  $('save-state').textContent = 'Saving…';
+  queuedWrite = queuedWrite.catch(() => {}).then(() => writeProject(documentLibrary,record));
+  queuedWrite.then(() => {
+    if (version === stateVersion) $('save-state').textContent = 'Saved in this browser';
+  }, () => {
+    if (version === stateVersion) $('save-state').textContent = 'Browser save failed. Save a project file.';
+  });
+}
+function snapState(source=doc) { return {doc:clone(source),selection:[...selection],selected}; }
+function restoreState(state) {
+  doc = state.doc;
+  selection.clear();
+  state.selection.forEach((id) => selection.add(id));
+  selected = state.selected;
+}
+function remember(before) {
+  history.push(before);
+  if (history.length > 32) history.shift();
+  future.length = 0;
+  persist();
+}
+function commit(update, options={}) {
+  finishPaint();
+  const before = snapState();
+  update();
+  if ('ids' in options) setSelection(options.ids);
+  if (options.changed !== false && JSON.stringify(before.doc) !== JSON.stringify(doc)) remember(before);
   render();
 }
-function travel(from, to) {
+function travel(from,to) {
+  finishPaint();
   if (!from.length) return;
-  to.push(doc);
-  doc = from.pop();
-  save();
+  to.push(snapState());
+  restoreState(from.pop());
+  persist();
   render();
 }
 function replace(next) {
-  edit(() => { doc = clone(next); }, null);
+  commit(() => { doc = normalize(next); },{ids:[]});
 }
-const selectedLayer = () => doc.layers.find(({id}) => id === selected);
-function setSelection(id) {
+function setSelection(ids) {
   selection.clear();
-  if (id) selection.add(id);
-  selected = id;
+  ids.forEach((id) => selection.add(id));
+  selected = ids.at(-1) ?? null;
 }
-function chooseLayer(id, multi) {
-  if (!multi) setSelection(id);
-  else if (selection.delete(id)) selected = [...selection].at(-1) ?? null;
-  else {
-    selection.add(id);
-    selected = id;
+function pick(layer,multi=false,includeGroup=true) {
+  if (!layer) return setSelection([]);
+  const group = includeGroup && layer.group ? doc.layers.filter((item) => item.group===layer.group && !item.hidden).map(({id}) => id) : [layer.id];
+  if (!multi) setSelection(group);
+  else if (group.every((id) => selection.has(id))) group.forEach((id) => selection.delete(id));
+  else group.forEach((id) => selection.add(id));
+  selected = selection.has(layer.id) ? layer.id : [...selection].at(-1) ?? null;
+}
+const selectedLayer = () => doc.layers.find((layer) => layer.id===selected);
+const chosen = () => doc.layers.filter((layer) => selection.has(layer.id));
+const unlocked = () => chosen().filter((layer) => !layer.locked);
+const movable = (layer) => !layer.locked && !isField(layer) && !layer.fit;
+
+function draw() {
+  drawing.innerHTML = svg(doc,{prefix:'preview',selected:[...selection],grid,lines:smartLines,interactive:true});
+  if (drag?.mode==='draw') {
+    const path = document.createElementNS('http://www.w3.org/2000/svg','polyline');
+    path.setAttribute('points',drag.points.map(([x,y])=>x+','+y).join(' '));
+    path.setAttribute('stroke',drag.fill);
+    path.setAttribute('stroke-width',drag.width);
+    path.setAttribute('stroke-linecap','round');
+    path.setAttribute('stroke-linejoin','round');
+    path.setAttribute('fill','none');
+    path.setAttribute('opacity',drag.opacity/100);
+    drawing.querySelector('svg > g[clip-path]').append(path);
   }
 }
-function updateDrawing() {
-  drawing.innerHTML = svg(doc, {selected: [...selection], guides, interactive: true, prefix: 'preview'});
-  fitDrawing();
-}
-function fitDrawing() {
-  const [w, h] = dimensions(doc);
-  const area = drawing.parentElement;
-  const style = getComputedStyle(area);
-  const availableWidth = area.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-  const availableHeight = area.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+function fit() {
+  const [w,h] = dimensions(doc);
+  const rect = getComputedStyle(stage);
+  const width = stage.clientWidth-parseFloat(rect.paddingLeft)-parseFloat(rect.paddingRight);
+  const height = stage.clientHeight-parseFloat(rect.paddingTop)-parseFloat(rect.paddingBottom);
   const zoom = Number($('zoom').value);
-  const fit = Math.max(0, Math.min(availableWidth, availableHeight * w / h));
-  drawing.style.width = `${fit * zoom / 100}px`;
-  drawing.style.aspectRatio = `${w} / ${h}`;
+  drawing.style.width = Math.max(0,Math.min(width,height*w/h))*zoom/100+'px';
+  drawing.style.aspectRatio = w+' / '+h;
+  $('zoom-value').value = zoom+' %';
 }
-new ResizeObserver(fitDrawing).observe(drawing.parentElement);
+new ResizeObserver(fit).observe(stage);
+
 function render() {
-  const layerIds = new Set(doc.layers.map(({id}) => id));
-  for (const id of selection) {
-    if (!layerIds.has(id)) selection.delete(id);
+  const live = new Set(doc.layers.map(({id}) => id));
+  for (const id of selection) if (!live.has(id)) selection.delete(id);
+  if (!live.has(selected)) selected = [...selection].at(-1) ?? null;
+  const [w,h] = dimensions(doc);
+  for (const [id,value] of [['title',doc.title],['ratio',doc.ratio],['ratio-width',doc.customWidth],['ratio-height',doc.customHeight],['silhouette',doc.silhouette],['background',doc.background]]) $(id).value=value;
+  $('transparent').checked=doc.transparent;
+  $('custom-ratio').hidden=doc.ratio!=='custom';
+  $('size').textContent=w+' × '+h+' px';
+  $('ratio-readout').textContent=doc.ratio==='custom' ? doc.customWidth+':'+doc.customHeight : doc.ratio;
+  $('undo').disabled=!history.length;
+  $('redo').disabled=!future.length;
+  $('raise').disabled=!unlocked().length;
+  $('lower').disabled=!unlocked().length;
+  $('snap').setAttribute('aria-pressed',String(grid.snap));
+  $('selection-bar').hidden=!selection.size;
+  for (const button of $('selection-bar').querySelectorAll('[data-command]')) {
+    const command=button.dataset.command;
+    if (command==='repeat') button.disabled=selection.size!==1 || !selectedLayer() || selectedLayer().locked || (!canRepeat(selectedLayer()) && selectedLayer().type!=='repeat');
+    else if (command==='color') button.disabled=!unlocked().some((layer) => layer.type!=='image' && layer.colors.length);
+    else button.disabled=command!=='arrange' && !unlocked().length;
   }
-  if (!selectedLayer()) selected = [...selection].at(-1) ?? null;
-  const [w, h] = dimensions(doc);
-  $('title').value = doc.title;
-  $('ratio').value = doc.ratio;
-  $('ratio-width').value = doc.customWidth;
-  $('ratio-height').value = doc.customHeight;
-  $('custom-ratio').hidden = doc.ratio !== 'custom';
-  $('silhouette').value = doc.silhouette;
-  $('background').value = doc.background;
-  $('transparent').checked = doc.transparent;
-  $('size').textContent = `${w} × ${h} px`;
-  $('ratio-readout').textContent = doc.ratio === 'custom' ? `${doc.customWidth}:${doc.customHeight}` : doc.ratio;
-  $('undo').disabled = !history.length;
-  $('redo').disabled = !future.length;
-  $('raise').disabled = !selected || doc.layers.at(-1)?.id === selected;
-  $('lower').disabled = !selected || doc.layers[0]?.id === selected;
-  updateDrawing();
+  fit();
+  draw();
   renderLayers();
-  renderProperties();
-  updateExport();
+  renderInspector();
+  renderShape();
+}
+function renderInspector() {
+  $('properties').innerHTML=propertiesMarkup(doc,selectedLayer(),chosen(),alignTo);
+  const paintLayer=unlocked().find((layer)=>layer.id===selected && layer.type!=='image') || unlocked().find((layer)=>layer.type!=='image');
+  $('color-selection').innerHTML=colorPanel(paintLayer,selection.size>1,colorsRecent);
+  for (const button of $('color-selection').querySelectorAll('[data-recent]')) button.style.setProperty('--swatch',button.dataset.recent);
+}
+
+function layerButton(label,glyphName,action,id) {
+  return `<button type="button" class="icon-button" data-layer-action="${action}" data-id="${id}" title="${escapes(label)}" aria-label="${escapes(label)}">${glyph(glyphName)}</button>`;
 }
 function renderLayers() {
+  const query = $('layer-search').value.trim().toLowerCase();
   const list = $('layers');
-  list.replaceChildren();
-  if (!doc.layers.length) {
-    const empty = document.createElement('li');
-    empty.className = 'empty';
-    empty.textContent = 'Add a field, shape, or symbol to begin.';
-    list.append(empty);
-    return;
-  }
-  [...doc.layers].reverse().forEach((layer) => {
-    const item = document.createElement('li');
-    item.className = 'layer';
-    item.classList.toggle('active', selection.has(layer.id));
-    const label = document.createElement('button');
-    label.className = 'layer-label';
-    label.dataset.select = layer.id;
-    label.setAttribute('aria-pressed', String(selection.has(layer.id)));
-    const swatch = document.createElement('span');
-    swatch.className = 'swatch';
-    swatch.style.setProperty('--swatch', layer.colors[0]);
-    const name = document.createElement('span');
-    name.textContent = layer.name;
-    label.append(swatch, name);
-    const visibility = document.createElement('button');
-    visibility.className = 'icon-button';
-    visibility.dataset.visibility = layer.id;
-    visibility.setAttribute('aria-label', `${layer.hidden ? 'Show' : 'Hide'} ${layer.name}`);
-    visibility.innerHTML = `<span class="icon">${icon(layer.hidden ? 'hide' : 'eye')}</span>`;
-    item.append(label, visibility);
-    list.append(item);
-  });
+  const oldScroll = list.scrollTop;
+  const contents = [...doc.layers].reverse().filter(({name}) => name.toLowerCase().includes(query)).map((layer) => {
+    const {name,id,group,locked,hidden} = layer;
+    const groupLabel = group ? ' · Group' : '';
+    return `<li class="layer${selection.has(id) ? ' active' : ''}" data-row="${id}" data-locked="${locked}" draggable="${!locked}"><button type="button" class="layer-label" data-select="${id}" aria-pressed="${selection.has(id)}" title="${escapes(name+groupLabel)}"><span class="swatch" data-fill="${layer.colors[0] || '#3b4250'}"></span><span>${escapes(name+groupLabel)}</span></button>${layerButton((locked?'Unlock ':'Lock ')+name,locked?'lock':'unlock','lock',id)}${layerButton((hidden?'Show ':'Hide ')+name,hidden?'hide':'eye','hide',id)}${locked ? '' : layerButton('Delete '+name,'trash','delete',id)}</li>`;
+  }).join('');
+  list.innerHTML=contents || '<li class="empty">No matching layers.</li>';
+  for (const chip of list.querySelectorAll('[data-fill]')) chip.style.setProperty('--swatch',chip.dataset.fill);
+  list.scrollTop=oldScroll;
 }
-const property = (key, label, value, bounds) => `<label>${label}<input data-property="${key}" value="${escapes(value)}" ${bounds ? `type="number" min="${bounds[0]}" max="${bounds[1]}" step="${bounds[2] || 1}"` : 'maxlength="40"'}></label>`;
-function renderProperties() {
-  const layer = selectedLayer();
-  const panel = $('properties');
-  panel.hidden = !layer;
-  if (!layer) return;
-  const swatches = layer.type === 'image' ? '' : layer.colors.map((fill, i) => `<label class="swatch-row">${layer.colors.length > 1 ? 'Color ' + (i + 1) : 'Color'} <input type="color" data-color="${i}" value="${fill}"></label>`).join('');
-  const position = isField(layer) ? '' : `<div class="pair">${property('x','X (%)',layer.x,[0,100,.1])}${property('y','Y (%)',layer.y,[0,100,.1])}</div>
-  <div class="pair">${property('size','Size (%)',layer.size,[1,160])}${property('rotation','Rotation (°)',layer.rotation,[-360,360])}</div>`;
-  const textFields = layer.type === 'text' ? `<label>Text<input data-property="text" maxlength="70" value="${escapes(layer.text)}"></label>
-  <label>Text path<select data-property="textStyle"><option value="straight">Straight</option><option value="arched">Arched</option><option value="ring">Ring</option></select></label>` : '';
-  panel.innerHTML = `<h2>Edit layer</h2>${property('name','Layer name',layer.name)}${textFields}${swatches}${position}
-  <div class="pair">${property('opacity','Opacity (%)',layer.opacity,[0,100])}</div>
-  <div class="pair"><button class="button" data-action="duplicate">Duplicate</button><button class="button" data-action="delete">Delete</button></div>`;
-  if (layer.type === 'text') panel.querySelector('[data-property="textStyle"]').value = layer.textStyle;
-}
-function restoreControl(container, attribute, value) {
-  const current = [...container.querySelectorAll(`[${attribute}]`)].find((element) => element.getAttribute(attribute) === value);
-  current?.focus({preventScroll: true});
-}
-$('layers').addEventListener('click', (event) => {
-  const button = event.target.closest('button');
+function focusLayer(id) { (id && $('layers').querySelector(`[data-select="${id}"]`) || stage).focus({preventScroll:true}); }
+$('layer-search').addEventListener('input',renderLayers);
+$('layers').addEventListener('click',(event) => {
+  const button=event.target.closest('button');
   if (!button) return;
+  const id=button.dataset.select || button.dataset.id;
+  const layer=doc.layers.find((item)=>item.id===id);
+  if (!layer) return;
   if (button.dataset.select) {
-    chooseLayer(button.dataset.select, event.shiftKey || $('multi-select').getAttribute('aria-pressed') === 'true');
+    finishPaint();
+    pick(layer,event.shiftKey || multiOn(),!event.altKey);
     render();
-    restoreControl($('layers'), 'data-select', selected);
+    focusLayer(id);
+  } else if (button.dataset.layerAction==='delete') {
+    removeLayers([layer]);
   } else {
-    const layer = doc.layers.find(({id}) => id === button.dataset.visibility);
-    edit(() => { layer.hidden = !layer.hidden; });
-    restoreControl($('layers'), 'data-visibility', layer.id);
+    const key=button.dataset.layerAction==='lock' ? 'locked' : 'hidden';
+    commit(()=>{layer[key]=!layer[key];});
+    $('layers').querySelector(`[data-layer-action="${button.dataset.layerAction}"][data-id="${id}"]`)?.focus();
   }
 });
-$('properties').addEventListener('change', ({target}) => {
-  const layer = selectedLayer();
-  if (!layer) return;
-  const shouldRestoreFocus = document.activeElement === target;
-  if (target.dataset.color !== undefined) {
-    edit(() => { layer.colors[Number(target.dataset.color)] = color(target.value); });
-    if (shouldRestoreFocus) restoreControl($('properties'), 'data-color', target.dataset.color);
+$('layers').addEventListener('dragstart',(event) => {
+  const id=event.target.closest('[draggable="true"]')?.dataset.row;
+  if (!id) return;
+  dragLayer=id;
+  event.dataTransfer?.setData('text/plain',id);
+});
+$('layers').addEventListener('dragover',(event)=>{
+  if (!dragLayer) return;
+  const row=event.target.closest('[data-row]');
+  if (!row || row.dataset.row===dragLayer) return;
+  event.preventDefault();
+  $('layers').querySelector('.drop-target')?.classList.remove('drop-target');
+  row.classList.add('drop-target');
+});
+$('layers').addEventListener('dragend',()=>{
+  dragLayer=null;
+  $('layers').querySelector('.drop-target')?.classList.remove('drop-target');
+});
+$('layers').addEventListener('drop',(event)=>{
+  if (!dragLayer) return;
+  const targetId=event.target.closest('[data-row]')?.dataset.row;
+  if (!targetId || targetId===dragLayer) return;
+  event.preventDefault();
+  const layer=doc.layers.find(({id})=>id===dragLayer);
+  const target=doc.layers.find(({id})=>id===targetId);
+  if (!layer || layer.locked || !target) return;
+  const moving=layer.group ? doc.layers.filter((part)=>part.group===layer.group && !part.locked) : [layer];
+  if (moving.includes(target)) return;
+  commit(()=>{
+    doc.layers=doc.layers.filter((part)=>!moving.includes(part));
+    const top=Boolean(target.group);
+    const anchor=top ? doc.layers.findLastIndex((part)=>part.group===target.group) : doc.layers.indexOf(target);
+    doc.layers.splice(anchor+1,0,...moving);
+  });
+  dragLayer=null;
+});
+
+function uniqueLayers(layers,offset=0) {
+  const groups=new Map();
+  return layers.map((entry)=>{
+    const layer=clone(entry);
+    layer.id=uid();
+    if (layer.group) {
+      if (!groups.has(layer.group)) groups.set(layer.group,uid());
+      layer.group=groups.get(layer.group);
+    }
+    if (movable(layer)) { layer.x+=offset; layer.y+=offset; }
+    return layer;
+  });
+}
+function appendLayers(layers, show=true) {
+  if (doc.layers.length+layers.length>MAX_LAYERS) {
+    notify('This flag can hold '+MAX_LAYERS+' layers. Delete layers or keep the symbols in a field.');
     return;
   }
-  const key = target.dataset.property;
-  if (!key) return;
-  edit(() => {
-    const value = target.value;
-    if (key === 'name') layer.name = value.trim() || layer.name;
-    else if (key === 'text' || key === 'textStyle') layer[key] = value;
-    else layer[key] = num(value, Number(target.min), Number(target.max), layer[key]);
-  });
-  if (shouldRestoreFocus) restoreControl($('properties'), 'data-property', key);
-});
-$('properties').addEventListener('click', (event) => {
-  const action = event.target.closest('button')?.dataset.action;
-  const layer = selectedLayer();
-  if (!layer) return;
-  if (action === 'duplicate') add({...clone(layer), id: uid(), name: (layer.name + ' copy').slice(0, 40)});
-  if (action === 'delete') {
-    const index = doc.layers.indexOf(layer);
-    const next = doc.layers[index + 1] || doc.layers[index - 1];
-    edit(() => { doc.layers.splice(index, 1); }, next?.id ?? null);
-    if (next) restoreControl($('layers'), 'data-select', next.id);
-    else document.querySelector('.tool[data-panel="position"]').focus();
-  }
-});
-function moveLayer(offset) {
-  const index = doc.layers.findIndex(({id}) => id === selected);
-  const next = index + offset;
-  if (index < 0 || next < 0 || next >= doc.layers.length) return;
-  edit(() => { [doc.layers[index], doc.layers[next]] = [doc.layers[next], doc.layers[index]]; });
+  if (show && !mobile.matches) showPanel('position');
+  commit(()=>{doc.layers.push(...layers);},{ids:layers.map(({id})=>id)});
 }
-$('raise').addEventListener('click', () => moveLayer(1));
-$('lower').addEventListener('click', () => moveLayer(-1));
+function removeLayers(layers=unlocked()) {
+  const ids=new Set(layers.filter(({locked})=>!locked).map(({id})=>id));
+  if (!ids.size) return;
+  const first=doc.layers.findIndex(({id})=>ids.has(id));
+  const rest=doc.layers.filter(({id})=>!ids.has(id));
+  const next=rest[Math.min(first,rest.length-1)];
+  commit(()=>{doc.layers=rest;},{ids:next ? [next.id] : []});
+  focusLayer(activePanel==='position' && !($('tool-panel').hidden) ? next?.id : null);
+  notify(ids.size===1 ? 'Layer deleted. Undo to restore it.' : ids.size+' layers deleted. Undo to restore them.');
+}
+function duplicateLayers() {
+  const layers=uniqueLayers(unlocked(),2);
+  layers.forEach((layer)=>{layer.name=(layer.name+' copy').slice(0,60);});
+  if (layers.length) appendLayers(layers,false);
+}
+function reorder(direction) {
+  const moving=unlocked();
+  if (!moving.length) return;
+  commit(()=>{
+    const keep=doc.layers.filter((layer)=>!moving.includes(layer));
+    if (direction==='front') doc.layers=[...keep,...moving];
+    else if (direction==='back') doc.layers=[...moving,...keep];
+    else {
+      const pivot=direction===1 ? doc.layers.findLastIndex((layer)=>moving.includes(layer)) : doc.layers.findIndex((layer)=>moving.includes(layer));
+      const adjacent=doc.layers[pivot+direction];
+      if (adjacent) keep.splice(keep.indexOf(adjacent)+(direction===1 ? 1 : 0),0,...moving);
+      if (adjacent) doc.layers=keep;
+    }
+  });
+}
+function layerBounds(layer,w,h) {
+  const m=metrics(layer,w,h);
+  const t=(layer.rotation || 0)*Math.PI/180;
+  const x=(Math.abs(Math.cos(t))*m.width+Math.abs(Math.sin(t))*m.height)/2;
+  const y=(Math.abs(Math.sin(t))*m.width+Math.abs(Math.cos(t))*m.height)/2;
+  return {layer,m,x,y};
+}
+function arrange(mode) {
+  const group=chosen().filter(movable);
+  if (!group.length) return;
+  const [w,h]=dimensions(doc);
+  const positions=group.map((layer)=>layerBounds(layer,w,h));
+  const axis=['left','right','center-x','distribute-x'].includes(mode) ? 'x' : 'y';
+  const edge=['left','top'].includes(mode) ? -1 : ['right','bottom'].includes(mode) ? 1 : 0;
+  const span=axis==='x' ? w : h;
+  if (mode.startsWith('distribute')) {
+    if (positions.length<3) {notify('Select at least three movable layers to distribute them.');return;}
+    positions.sort((a,b)=>a.m[axis]-b.m[axis]);
+    const min=positions[0].m[axis]-positions[0][axis];
+    const max=positions.at(-1).m[axis]+positions.at(-1)[axis];
+    const gap=(max-min-positions.reduce((sum,b)=>sum+2*b[axis],0))/(positions.length-1);
+    let cursor=min;
+    commit(()=>{for (const box of positions) {box.layer[axis]=(cursor+box[axis])*100/span;cursor+=box[axis]*2+gap;}});
+    return;
+  }
+  const useCanvas=alignTo==='canvas' || group.length===1;
+  const min=useCanvas ? 0 : Math.min(...positions.map((b)=>b.m[axis]-b[axis]));
+  const max=useCanvas ? span : Math.max(...positions.map((b)=>b.m[axis]+b[axis]));
+  const target=edge<0 ? min : edge>0 ? max : (min+max)/2;
+  commit(()=>{for (const box of positions) box.layer[axis]=(target-edge*box[axis])*100/span;});
+}
 
-$('title').addEventListener('change', ({target}) => edit(() => { doc.title = target.value.trim() || 'Untitled flag'; }));
-for (const [id, key] of [['ratio','ratio'],['silhouette','silhouette'],['background','background'],['transparent','transparent'],['ratio-width','customWidth'],['ratio-height','customHeight']]) {
-  $(id).addEventListener('change', ({target}) => edit(() => {
-    doc[key] = target.type === 'checkbox' ? target.checked : target.type === 'number' ? num(target.value, 1, 100, doc[key]) : target.value;
+function restoreFocus(container,node) {
+  const key=[...node.attributes].find((attr)=>attr.name.startsWith('data-'));
+  if (!key) return;
+  [...container.querySelectorAll('['+key.name+']')].find((next)=>next.getAttribute(key.name)===key.value)?.focus({preventScroll:true});
+}
+function addRecent(value) {
+  if (!value || value==='none') return;
+  const pos=colorsRecent.indexOf(value);
+  if (pos!==-1) colorsRecent.splice(pos,1);
+  colorsRecent.unshift(value);
+  colorsRecent.length=Math.min(8,colorsRecent.length);
+}
+function finishPaint() {
+  if (!previewPaint) return;
+  const {before,value}=previewPaint;
+  previewPaint=null;
+  if (JSON.stringify(before.doc)!==JSON.stringify(doc)) {
+    addRecent(value);
+    remember(before);
+  }
+}
+function livePaint(index,value,isStop=false) {
+  if (!previewPaint) previewPaint={before:snapState(),value};
+  previewPaint.value=value;
+  for (const layer of unlocked()) {
+    if (isStop) {
+      if (layer.gradient?.stops[index]) layer.gradient.stops[index].color=value;
+    } else if (layer.type!=='image' && index<layer.colors.length) layer.colors[index]=value;
+  }
+  draw();
+}
+function applyPaint(index,value) {
+  addRecent(value);
+  commit(()=>{
+    for (const layer of unlocked()) {
+      if (layer.type!=='image' && index<layer.colors.length) layer.colors[index]=value;
+    }
+  });
+}
+function replaceColors(from,to) {
+  if (!from || !to || to==='none') {notify('Enter valid HEX or RGB colors.');return;}
+  const map=(value)=>value===from ? to : value;
+  commit(()=>{
+    doc.background=map(doc.background);
+    for (const layer of doc.layers.filter((entry)=>!entry.locked)) {
+      layer.colors=layer.colors.map(map);
+      layer.stroke=map(layer.stroke);
+      for (const stop of layer.gradient?.stops || []) stop.color=map(stop.color);
+    }
+  });
+}
+const normalizePattern = (layer) => Object.assign(layer,normalizeLayer(layer));
+function updateProperty(layer,key,target) {
+  const number=()=>num(target.value,Number(target.min),Number(target.max),layer[key] ?? Number(target.min));
+  const [w,h]=dimensions(doc);
+  if (key==='name') layer.name=target.value.trim().slice(0,60)||layer.name;
+  else if (key==='text') layer.text=target.value.slice(0,160);
+  else if (['textStyle','font','align','stroke'].includes(key)) layer[key]=target.value;
+  else if (key==='pixel-width' || key==='pixel-height') dimensionEdit(layer,key,number(),doc);
+  else if (key==='pixel-x') layer.x=number()*100/w;
+  else if (key==='pixel-y') layer.y=number()*100/h;
+  else if (key==='gradient-type') {
+    if (target.value==='solid') delete layer.gradient;
+    else layer.gradient={angle:layer.gradient?.angle || 0,type:target.value,stops:layer.gradient?.stops || [{color:layer.colors[0],offset:0},{color:'#ffffff',offset:100}]};
+  } else if (key==='gradient-angle') {
+    if (layer.gradient) layer.gradient.angle=number();
+  } else if (target.type==='checkbox') layer[key]=target.checked;
+  else layer[key]=number();
+}
+for (const container of [$('properties'),$('color-selection')]) {
+  container.addEventListener('input',({target})=>{
+    const type=target.dataset;
+    if ('paint' in type) livePaint(Number(type.paint),target.value);
+    else if ('stopColor' in type) livePaint(Number(type.stopColor),target.value,true);
+  });
+  container.addEventListener('change',({target})=>{
+    const type=target.dataset;
+    const layer=selectedLayer();
+    if (type.alignment) {alignTo=target.value;return;}
+    if ('paint' in type || 'stopColor' in type) {
+      if (!previewPaint) livePaint(Number(type.paint ?? type.stopColor),target.value,'stopColor' in type);
+      finishPaint();
+      render();
+      restoreFocus(container,target);
+      return;
+    }
+    if ('exact' in type) {
+      const paint=parsePaint(target.value);
+      if (!paint || paint==='none') {target.setAttribute('aria-invalid','true');notify('Enter a HEX color or three RGB channels.');return;}
+      applyPaint(Number(type.exact),paint);
+      restoreFocus(container,target);
+      return;
+    }
+    if (!layer || layer.locked) return;
+    commit(()=>{
+      if (type.property) {
+        const affected=type.property.startsWith('gradient-') || type.property==='stroke' || type.property==='strokeWidth' ? unlocked().filter((item)=>item.colors.length && item.type!=='image') : [layer];
+        affected.forEach((item)=>updateProperty(item,type.property,target));
+      } else if (type.layout) {
+        layer.layout={...layer.layout,[type.layout]:target.type==='checkbox' ? target.checked : target.value};
+        layer.layout=repeatSettings(layer.layout);
+      } else if (type.generator) {
+        layer.generator={...readFields(layer.generator,generatorFields[layer.type]),...layer.generator,[type.generator]:target.type==='checkbox' ? target.checked : target.type==='number' ? Number(target.value) : target.value};
+        normalizePattern(layer);
+      } else if (type.pattern) {
+        layer.pattern[type.pattern]=target.type==='number' ? Number(target.value) : target.value;
+        normalizePattern(layer);
+      } else if ('weight' in type) {
+        layer.pattern.weights[Number(type.weight)]=num(target.value,1,100,10);
+      } else if ('stopPosition' in type) {
+        const item=layer.gradient?.stops[Number(type.stopPosition)];
+        if (item) {
+          item.offset=num(target.value,0,100,item.offset);
+          layer.gradient.stops.sort((a,b)=>a.offset-b.offset);
+        }
+      }
+    });
+    restoreFocus(container,target);
+  });
+}
+
+function newRepeat(source,shape='Grid') {
+  return normalizeLayer({...object(source.name+' field','repeat',source.colors[0],source.x,source.y,100,source.rotation),
+    source,colors:source.colors,stroke:source.stroke,strokeWidth:source.strokeWidth,gradient:source.gradient,opacity:source.opacity,
+    layout:repeatSettings({layout:shape,size:shape==='Ring'?9:Math.min(20,source.size)})});
+}
+function repeatSelected() {
+  const layer=selectedLayer();
+  if (!layer || layer.locked) return;
+  if (layer.type==='repeat') {showPanel('position');render();return;}
+  if (!canRepeat(layer)) return;
+  const repeat=newRepeat(layer);
+  commit(()=>{doc.layers.splice(doc.layers.indexOf(layer),1,repeat);},{ids:[repeat.id]});
+  showPanel('position');
+}
+function splitRepeat(layer) {
+  if (layer?.type!=='repeat' || layer.locked) return;
+  const copies=copiesOf(layer,...dimensions(doc));
+  if (doc.layers.length-1+copies.length>MAX_LAYERS) {notify('This field has too many copies to expand. Reduce its count first.');return;}
+  commit(()=>{doc.layers.splice(doc.layers.indexOf(layer),1,...copies);},{ids:copies.map(({id})=>id)});
+  notify('Field expanded to '+copies.length+' layers.');
+}
+function preset(layer,mode) {
+  if (layer?.type!=='repeat') return;
+  commit(()=>{layer.layout=repeatSettings({...layer.layout,...(mode==='ring-preset'?{layout:'Ring',count:12,radius:28,size:9}:
+    {layout:mode==='stagger-preset'?'Staggered':'Grid',rows:3,columns:3,gapX:16,gapY:21,size:12,curve:0,width:100,height:100})});});
+}
+const alignCommands=new Set(['left','right','center-x','top','bottom','center-y','distribute-x','distribute-y']);
+function dispatch(command) {
+  finishPaint();
+  const layer=selectedLayer();
+  if (command==='color') {showPanel('colors');renderInspector();}
+  else if (command==='arrange') {showPanel('position');renderInspector();}
+  else if (command==='repeat') repeatSelected();
+  else if (command==='delete') removeLayers();
+  else if (command==='duplicate') duplicateLayers();
+  else if (command==='front' || command==='back') reorder(command);
+  else if (alignCommands.has(command)) arrange(command);
+  else if (command==='split-repeat') splitRepeat(layer);
+  else if (command.endsWith('-preset')) preset(layer,command);
+  else if (command==='change-source' && layer?.type==='repeat') {
+    replacingSource=layer.id;
+    showPanel('symbols');
+    notify('Choose the new source symbol.');
+  } else if (command==='group' || command==='ungroup') {
+    const layers=unlocked();
+    if (command==='group' && layers.length<2) {notify('Select at least two layers to make a group.');return;}
+    commit(()=>{
+      const id=uid();
+      for (const item of layers) {
+        if (command==='group') item.group=id;
+        else delete item.group;
+      }
+    });
+  } else if (command==='toggle-lock' || command==='hide') {
+    const list=command==='toggle-lock'?chosen():unlocked();
+    const key=command==='hide'?'hidden':'locked';
+    const value=!list.every((item)=>item[key]);
+    commit(()=>{list.forEach((item)=>{item[key]=value;});});
+  } else if (command==='replace-color') {
+    replaceColors(parsePaint($('replace-color-from')?.value),parsePaint($('replace-color-to')?.value));
+  } else if (command==='add-stop' && layer?.gradient?.stops.length<8) {
+    commit(()=>{layer.gradient.stops.push({color:layer.colors[0],offset:50});layer.gradient.stops.sort((a,b)=>a.offset-b.offset);});
+  }
+}
+document.addEventListener('click',(event)=>{
+  const button=event.target.closest('button');
+  if (!button) return;
+  if (button.dataset.command) dispatch(button.dataset.command);
+  if ('removeStop' in button.dataset) {
+    const layer=selectedLayer();
+    if (layer?.gradient?.stops.length>2) commit(()=>{layer.gradient.stops.splice(Number(button.dataset.removeStop),1);});
+  }
+  if (button.dataset.recent) applyPaint(0,button.dataset.recent);
+});
+
+function renderShape() {
+  const options=doc.shapeOptions;
+  const controls=[];
+  if (['pennant','tapered'].includes(doc.silhouette)) controls.push(numberInput('taper','Taper begins (%)',options.taper,0,98,1,'outline'));
+  if (['banner','swallowtail','tapered'].includes(doc.silhouette)) controls.push(numberInput('depth','Cut depth (%)',options.depth,1,95,1,'outline'));
+  if (['banner','swallowtail'].includes(doc.silhouette)) controls.push(numberInput('tails','Tails',options.tails,doc.silhouette==='banner'?2:1,8,1,'outline'),numberInput('gap','Tail gap (%)',options.gap,0,30,1,'outline'));
+  if (doc.silhouette==='rounded') controls.push(numberInput('round','Corner radius (%)',options.round,0,50,1,'outline'));
+  $('shape-options').innerHTML=controls.join('');
+}
+$('shape-options').addEventListener('change',({target})=>{
+  if (!target.dataset.outline) return;
+  commit(()=>{doc.shapeOptions[target.dataset.outline]=num(target.value,Number(target.min),Number(target.max),doc.shapeOptions[target.dataset.outline]);});
+  restoreFocus($('shape-options'),target);
+});
+for (const [id,key] of [['title','title'],['ratio','ratio'],['ratio-width','customWidth'],['ratio-height','customHeight'],['silhouette','silhouette'],['background','background'],['transparent','transparent']]) {
+  $(id).addEventListener('change',({target})=>commit(()=>{
+    if (key==='silhouette' && target.value!==doc.silhouette) doc.shapeOptions={...shapeDefaults,taper:target.value==='pennant'?0:shapeDefaults.taper,tails:target.value==='banner'?3:1};
+    doc[key]=target.type==='checkbox'?target.checked:target.type==='number'?num(target.value,1,2400,doc[key]):target.value;
+    if (key==='title') doc.title=doc.title.trim().slice(0,60)||'Untitled flag';
   }));
 }
-$('toggle-guides').addEventListener('click', () => {
-  guides = !guides;
-  $('toggle-guides').setAttribute('aria-pressed', String(guides));
-  updateDrawing();
+function renderGrid() {
+  $('grid-options').innerHTML=
+    checkInput('visible','Show grid',grid.visible,'grid')+
+    `<div class="pair">${numberInput('columns','Columns',grid.columns,1,48,1,'grid')}${numberInput('rows','Rows',grid.rows,1,48,1,'grid')}</div>`+
+    checkInput('diagonal','Show diagonals',grid.diagonal,'grid')+
+    `<div class="pair">${numberInput('width','Line width',grid.width,1,8,1,'grid')}${numberInput('opacity','Opacity (%)',grid.opacity,5,100,1,'grid')}</div><label class="swatch-row">Line color <input type="color" data-grid="color" value="${grid.color}"></label>`+
+    checkInput('snap','Enable snapping',grid.snap,'grid')+
+    checkInput('snapGrid','Grid intersections',grid.snapGrid,'grid')+
+    checkInput('snapEdges','Flag edges and centers',grid.snapEdges,'grid')+
+    checkInput('snapObjects','Nearby layers',grid.snapObjects,'grid');
+}
+$('grid-options').addEventListener('change',({target})=>{
+  const key=target.dataset.grid;
+  if (!key) return;
+  grid[key]=target.type==='checkbox'?target.checked:target.type==='number'?Math.round(num(target.value,Number(target.min),Number(target.max),grid[key])):color(target.value);
+  saveGrid();
+  $('snap').setAttribute('aria-pressed',String(grid.snap));
+  renderGrid();
+  draw();
+  restoreFocus($('grid-options'),target);
 });
-$('snap').addEventListener('click', () => {
-  snap = !snap;
-  $('snap').setAttribute('aria-pressed', String(snap));
+$('snap').addEventListener('click',()=>{
+  grid.snap=!grid.snap;
+  saveGrid();
+  $('snap').setAttribute('aria-pressed',String(grid.snap));
+  renderGrid();
 });
-$('multi-select').addEventListener('click', () => {
-  const button = $('multi-select');
-  const enabled = button.getAttribute('aria-pressed') !== 'true';
-  button.setAttribute('aria-pressed', String(enabled));
-  if (!enabled) {
-    setSelection(selected);
-    render();
-  }
+renderGrid();
+
+const pointers=new Map();
+let gesture=null;
+function multiOn() { return $('multi-select').getAttribute('aria-pressed')==='true'; }
+$('multi-select').addEventListener('click',()=>{
+  const enabled=!multiOn();
+  $('multi-select').setAttribute('aria-pressed',String(enabled));
+  if (!enabled && selected) setSelection([selected]);
+  render();
 });
-$('zoom').addEventListener('input', ({target}) => {
-  $('zoom-value').value = target.value + ' %';
-  fitDrawing();
+$('raise').addEventListener('click',()=>reorder(1));
+$('lower').addEventListener('click',()=>reorder(-1));
+$('undo').addEventListener('click',()=>travel(history,future));
+$('redo').addEventListener('click',()=>travel(future,history));
+$('zoom').addEventListener('input',fit);
+$('fit-view').addEventListener('click',()=>{
+  $('zoom').value=100;
+  stage.scrollTop=0;
+  stage.scrollLeft=0;
+  fit();
 });
-$('fullscreen').addEventListener('click', async () => {
+$('fullscreen').addEventListener('click',async()=>{
   try {
     if (document.fullscreenElement) await document.exitFullscreen();
     else await $('flag-stage').requestFullscreen();
-  } catch {
-    notify('Fullscreen is unavailable in this browser.');
-  }
+  } catch { notify('Fullscreen is unavailable in this browser.'); }
 });
-$('undo').addEventListener('click', () => travel(history, future));
-$('redo').addEventListener('click', () => travel(future, history));
-$('new').addEventListener('click', () => replace(blank()));
-$('surprise').addEventListener('click', generateRandom);
-$('quick-random').addEventListener('click', generateRandom);
-document.addEventListener('keydown', (event) => {
-  if (!(event.ctrlKey || event.metaKey) || event.target.closest('input, select, textarea, dialog')) return;
-  const key = event.key.toLowerCase();
-  if (key === 'z' || key === 'y') {
+function zoomAround(value,x,y) {
+  const before=drawing.getBoundingClientRect();
+  const u=(x-before.left)/(before.width || 1);
+  const v=(y-before.top)/(before.height || 1);
+  $('zoom').value=num(value,25,300,100);
+  fit();
+  const after=drawing.getBoundingClientRect();
+  stage.scrollLeft+=after.left+u*after.width-x;
+  stage.scrollTop+=after.top+v*after.height-y;
+}
+$('zoom').max='300';
+stage.addEventListener('wheel',(event)=>{
+  if (!(event.ctrlKey || event.metaKey)) return;
+  event.preventDefault();
+  zoomAround(Number($('zoom').value)*Math.exp(-event.deltaY*.004),event.clientX,event.clientY);
+},{passive:false});
+$('drawing-mode').addEventListener('click',()=>{
+  drawEnabled=!drawEnabled;
+  $('drawing-mode').setAttribute('aria-pressed',String(drawEnabled));
+  stage.classList.toggle('draw-active',drawEnabled);
+  if (drawEnabled) {setSelection([]);render();stage.focus({preventScroll:true});}
+});
+
+function canvasPoint(event,bounds=drawing.getBoundingClientRect(),size=dimensions(doc)) {
+  return [(event.clientX-bounds.left)*size[0]/(bounds.width||1),(event.clientY-bounds.top)*size[1]/(bounds.height||1)];
+}
+function pointerGeometry() {
+  const [a,b]=[...pointers.values()];
+  return {x:(a[0]+b[0])/2,y:(a[1]+b[1])/2,distance:Math.hypot(a[0]-b[0],a[1]-b[1])};
+}
+stage.addEventListener('pointerdown',(event)=>{
+  if (![0,1].includes(event.button)) return;
+  const svgTarget=event.target.closest('svg');
+  if (event.pointerType==='touch') {
+    stage.setPointerCapture(event.pointerId);
+    pointers.set(event.pointerId,[event.clientX,event.clientY]);
+    if (pointers.size>1) {
+      if (drag?.before) restoreState(drag.before);
+      drag=null;
+      gesture=pointerGeometry();
+      draw();
+      return;
+    }
+  }
+  if (space || event.button===1) {
+    stage.setPointerCapture(event.pointerId);
+    drag={mode:'pan',id:event.pointerId,start:[event.clientX,event.clientY],top:stage.scrollTop,left:stage.scrollLeft};
+    return;
+  }
+  if (!svgTarget || !drawing.contains(svgTarget)) {
+    if (selection.size) {setSelection([]);render();}
+    return;
+  }
+  stage.focus({preventScroll:true});
+  const bounds=drawing.getBoundingClientRect();
+  const size=dimensions(doc);
+  const point=canvasPoint(event,bounds,size);
+  if (drawEnabled) {
+    stage.setPointerCapture(event.pointerId);
+    drag={id:event.pointerId,mode:'draw',bounds,size,points:[point],
+      fill:$('brush-color').value,width:num($('brush-size').value,1,100,10),opacity:num($('brush-opacity').value,1,100,100)};
+    draw();
+    return;
+  }
+  finishPaint();
+  const target=event.target.closest('[data-layer]');
+  const layer=doc.layers.find(({id})=>id===target?.dataset.layer);
+  const handle=event.target.dataset.handle;
+  const multi=event.shiftKey||multiOn();
+  const already=layer && selection.has(layer.id);
+  if (handle && layer && movable(layer)) {
+    stage.setPointerCapture(event.pointerId);
+    drag={mode:handle==='rotate'?'rotate':'resize', id:event.pointerId,before:snapState(),layer,bounds,size,point,
+      m:metrics(layer,...size),rotation:layer.rotation,layout:layer.layout ? clone(layer.layout) : null,stretchX:layer.stretchX,stretchY:layer.stretchY};
+    return;
+  }
+  if (!already || !multi && selection.size>1 && !layer.group) pick(layer,multi,!event.altKey);
+  if (layer && movable(layer)) {
+    stage.setPointerCapture(event.pointerId);
+    drag={mode:'move',id:event.pointerId,before:snapState(),bounds,size,point,layer,
+      items:chosen().filter(movable).map((item)=>({item,px:item.x,py:item.y,...layerBounds(item,...size)})),
+      removeOnClick:multi && already,moved:false};
+  } else if (multi && already) pick(layer,true,!event.altKey);
+  render();
+});
+function snapOffset(axis,delta,dragState) {
+  const [w,h]=dragState.size;
+  const span=axis==='x'?w:h;
+  const threshold=6*(axis==='x'?w/dragState.bounds.width:h/dragState.bounds.height);
+  const reference=dragState.items.find((entry)=>entry.item===dragState.layer) || dragState.items[0];
+  if (!reference) return {delta};
+  const center=reference.m[axis]+delta;
+  const current=[center,center-reference[axis],center+reference[axis]];
+  const targets=[];
+  if (grid.snapEdges) targets.push(0,span/2,span);
+  if (grid.snapGrid && grid.visible) {
+    const portions=axis==='x'?grid.columns:grid.rows;
+    for (let i=0;i<=portions;i++) targets.push(i*span/portions);
+  }
+  if (grid.snapObjects) for (const layer of doc.layers) {
+    if (layer.hidden || selection.has(layer.id) || isField(layer) || layer.fit) continue;
+    const box=layerBounds(layer,w,h);
+    targets.push(box.m[axis],box.m[axis]-box[axis],box.m[axis]+box[axis]);
+  }
+  let best=threshold;
+  let line=null;
+  let shift=0;
+  for (const target of targets) for (const value of current) {
+    const gap=target-value;
+    if (Math.abs(gap)<best) {best=Math.abs(gap);line=target;shift=gap;}
+  }
+  return {delta:delta+shift,line};
+}
+stage.addEventListener('pointermove',(event)=>{
+  if (pointers.has(event.pointerId)) pointers.set(event.pointerId,[event.clientX,event.clientY]);
+  if (gesture && pointers.size>1) {
+    const next=pointerGeometry();
+    if (gesture.distance>1) zoomAround(Number($('zoom').value)*next.distance/gesture.distance,gesture.x,gesture.y);
+    stage.scrollLeft+=gesture.x-next.x;
+    stage.scrollTop+=gesture.y-next.y;
+    gesture=next;
+    return;
+  }
+  if (drag?.id!==event.pointerId) return;
+  if (drag.mode==='pan') {
+    stage.scrollLeft=drag.left+drag.start[0]-event.clientX;
+    stage.scrollTop=drag.top+drag.start[1]-event.clientY;
+    return;
+  }
+  const [x,y]=canvasPoint(event,drag.bounds,drag.size);
+  const [w,h]=drag.size;
+  if (drag.mode==='draw') {
+    const last=drag.points.at(-1);
+    if (drag.points.length<2400 && Math.hypot(x-last[0],y-last[1])>.5) {
+      drag.points.push([num(x,0,w,0),num(y,0,h,0)]);
+      draw();
+    }
+    return;
+  }
+  if (drag.mode==='rotate') {
+    const angle=(a,b)=>Math.atan2(b-drag.m.y,a-drag.m.x)*180/Math.PI;
+    const next=drag.rotation+angle(x,y)-angle(...drag.point);
+    drag.layer.rotation=event.shiftKey ? Math.round(next/15)*15 : Math.round(next);
+  } else if (drag.mode==='resize') {
+    const rad=-drag.rotation*Math.PI/180;
+    const local=(px,py)=>[(px-drag.m.x)*Math.cos(rad)-(py-drag.m.y)*Math.sin(rad),(px-drag.m.x)*Math.sin(rad)+(py-drag.m.y)*Math.cos(rad)];
+    const start=local(...drag.point);
+    const now=local(x,y);
+    const sX=num(Math.abs(now[0]/start[0]),.05,12,1);
+    const sY=num(Math.abs(now[1]/start[1]),.05,12,1);
+    const locked=drag.layer.lockRatio && !event.altKey;
+    const scale=locked ? num(Math.hypot(...now)/Math.hypot(...start),.05,12,1):null;
+    if (drag.layout) {
+      drag.layer.layout.width=num(drag.layout.width*(scale??sX),1,200,100);
+      drag.layer.layout.height=num(drag.layout.height*(scale??sY),1,200,100);
+    } else {
+      drag.layer.stretchX=num(drag.stretchX*(scale??sX),.02,50,1);
+      drag.layer.stretchY=num(drag.stretchY*(scale??sY),.02,50,1);
+    }
+  } else {
+    const dx=x-drag.point[0],dy=y-drag.point[1];
+    if (!drag.moved && Math.hypot(dx,dy)<2) return;
+    drag.moved=true;
+    const horizontal=grid.snap&&!event.altKey?snapOffset('x',dx,drag):{delta:dx};
+    const vertical=grid.snap&&!event.altKey?snapOffset('y',dy,drag):{delta:dy};
+    smartLines={x:horizontal.line,y:vertical.line};
+    for (const move of drag.items) {
+      move.item.x=Math.round((move.px+horizontal.delta*100/w)*100)/100;
+      move.item.y=Math.round((move.py+vertical.delta*100/h)*100)/100;
+    }
+  }
+  draw();
+});
+function endPointer(event) {
+  pointers.delete(event.pointerId);
+  if (pointers.size<2) gesture=null;
+  if (drag?.id!==event.pointerId) return;
+  const previous=drag;
+  drag=null;
+  smartLines=null;
+  if (event.type==='pointercancel') {
+    if (previous.before) restoreState(previous.before);
+  } else if (previous.mode==='draw' && previous.points.length>1) {
+    const [w,h]=previous.size;
+    const max=Math.min(w,h);
+    const xs=previous.points.map(([x])=>x);
+    const ys=previous.points.map(([,y])=>y);
+    const cx=(Math.min(...xs)+Math.max(...xs))/2;
+    const cy=(Math.min(...ys)+Math.max(...ys))/2;
+    const points=previous.points.map(([x,y])=>[(x-cx)*100/max,(y-cy)*100/max]);
+    appendLayers([normalizeLayer({...object('Brush stroke','stroke',previous.fill,cx*100/w,cy*100/h,100),
+      points,brush:previous.width*100/max,opacity:previous.opacity})],false);
+  } else if (previous.before) {
+    if (JSON.stringify(previous.before.doc)!==JSON.stringify(doc)) remember(previous.before);
+    else if (previous.removeOnClick) pick(previous.layer,true,!event.altKey);
+  }
+  render();
+}
+for (const event of ['pointerup','pointercancel','lostpointercapture']) stage.addEventListener(event,endPointer);
+function textEntry(node) { return node instanceof Element && Boolean(node.closest('input,select,textarea,[contenteditable],dialog')); }
+document.addEventListener('keydown',(event)=>{
+  if (textEntry(event.target)) return;
+  const key=event.key.toLowerCase();
+  const command=event.ctrlKey||event.metaKey;
+  if (key===' ' && event.target===stage) {event.preventDefault();space=true;stage.classList.add('pan-active');}
+  if (command && (key==='z'||key==='y')) {event.preventDefault();if(key==='y'||event.shiftKey) travel(future,history);else travel(history,future);}
+  if (command && key==='d' && selection.size) {event.preventDefault();duplicateLayers();}
+  if ((key==='delete'||key==='backspace') && selection.size) {event.preventDefault();removeLayers();}
+  if (key==='escape') {
+    if (newField || replacingSource) {newField=false;replacingSource=null;}
+    else if (drawEnabled) $('drawing-mode').click();
+    else {setSelection([]);render();}
+  }
+  const direction={arrowleft:[-1,0],arrowright:[1,0],arrowup:[0,-1],arrowdown:[0,1]}[key];
+  if (direction && selection.size && editor.contains(event.target)) {
+    const moving=chosen().filter(movable);
+    if (!moving.length) return;
     event.preventDefault();
-    if (event.shiftKey || key === 'y') travel(future, history);
-    else travel(history, future);
+    const [w,h]=dimensions(doc);
+    const step=event.shiftKey?10:1;
+    commit(()=>{for (const layer of moving) {layer.x+=step*direction[0]*100/w;layer.y+=step*direction[1]*100/h;}});
   }
 });
-
-drawing.addEventListener('pointerdown', (event) => {
-  if (!event.isPrimary || event.button !== 0) return;
-  const id = event.target.closest('[data-layer]')?.dataset.layer;
-  if (!id) {
-    setSelection(null);
-    render();
-    return;
-  }
-  const multi = event.shiftKey || $('multi-select').getAttribute('aria-pressed') === 'true';
-  const wasSelected = selection.has(id);
-  if (!multi || !wasSelected) chooseLayer(id, multi);
-  else selected = id;
-  const layer = selectedLayer();
-  if (!mobile.matches) showPanel('position');
-  if (!isField(layer)) {
-    drawing.setPointerCapture(event.pointerId);
-    const bounds = drawing.getBoundingClientRect();
-    drag = {id: event.pointerId, previous: clone(doc), clientX: event.clientX, clientY: event.clientY,
-      width: bounds.width, height: bounds.height, layerId: id, deselect: multi && wasSelected,
-      layers: doc.layers.filter((item) => selection.has(item.id) && !isField(item))
-        .map((item) => ({item, x: item.x, y: item.y}))};
-  } else if (multi && wasSelected) {
-    chooseLayer(id, true);
-  }
-  render();
+document.addEventListener('keyup',(event)=>{
+  if (event.key===' ') {space=false;stage.classList.remove('pan-active');}
 });
-drawing.addEventListener('pointermove', (event) => {
-  if (drag?.id !== event.pointerId) return;
-  const anchor = drag.layers.find(({item}) => item.id === drag.layerId);
-  const dx = (event.clientX - drag.clientX) * 100 / drag.width;
-  const dy = (event.clientY - drag.clientY) * 100 / drag.height;
-  const move = (axis, delta) => {
-    const coordinates = drag.layers.map((layer) => layer[axis]);
-    const snapped = snap ? Math.round((anchor[axis] + delta) / 5) * 5 - anchor[axis] : delta;
-    return num(snapped, -Math.min(...coordinates), 100 - Math.max(...coordinates), 0);
-  };
-  const offsetX = move('x', dx);
-  const offsetY = move('y', dy);
-  for (const {item, x, y} of drag.layers) {
-    item.x = Math.round((x + offsetX) * 10) / 10;
-    item.y = Math.round((y + offsetY) * 10) / 10;
-  }
-  updateDrawing();
-});
-function finishDrag(event) {
-  if (drag?.id !== event.pointerId) return;
-  if (JSON.stringify(drag.previous) !== JSON.stringify(doc)) {
-    remember(drag.previous);
-    save();
-  } else if (drag.deselect) chooseLayer(drag.layerId, true);
-  drag = null;
-  render();
-}
-drawing.addEventListener('pointerup', finishDrag);
-drawing.addEventListener('pointercancel', finishDrag);
-drawing.addEventListener('lostpointercapture', finishDrag);
+window.addEventListener('blur',()=>{space=false;stage.classList.remove('pan-active');});
 
-function add(layer) {
-  if (doc.layers.length >= 60) {
-    notify('Delete a layer before adding another. A flag can hold 60 layers.');
-    return;
-  }
-  edit(() => { doc.layers.push(layer); }, layer.id);
-  showPanel('position');
-}
-function sampleButton(name, preview, prefix, action) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'tile';
-  button.title = name;
-  button.innerHTML = `<span class="sample" aria-hidden="true">${svg(preview, {prefix})}</span><span class="tile-label">${escapes(name)}</span>`;
-  button.addEventListener('click', action);
-  return button;
-}
-const panelTools = [...document.querySelectorAll('[data-panel]')];
-const panelSections = [...document.querySelectorAll('[data-section]')];
-const categories = [...document.querySelectorAll('[data-category]')];
-
-function showPanel(panel, open = true) {
-  const changed = panel !== activePanel;
-  activePanel = panel;
-  editor.classList.toggle('panel-open', open);
-  for (const section of panelSections) section.hidden = section.dataset.section !== panel;
+const panelTools=[...document.querySelectorAll('[data-panel]')];
+const sections=[...document.querySelectorAll('[data-section]')];
+const categories=[...document.querySelectorAll('[data-category]')];
+function showPanel(panel,open=true) {
+  const changed=activePanel!==panel;
+  activePanel=panel;
+  editor.classList.toggle('panel-open',open);
+  $('tool-panel').hidden=!open;
+  for (const section of sections) section.hidden=section.dataset.section!==panel;
   for (const button of panelTools) {
-    button.setAttribute('aria-expanded', String(open && button.dataset.panel === panel));
-    button.setAttribute('aria-controls', 'tool-panel');
+    button.setAttribute('aria-controls','tool-panel');
+    button.setAttribute('aria-expanded',String(open && button.dataset.panel===panel));
   }
-  $('template-nav').hidden = !open || panel !== 'templates';
-  $('panel-toggle').setAttribute('aria-expanded', String(open));
-  $('panel-toggle').setAttribute('aria-label', open ? 'Hide tool panel' : 'Show tool panel');
-  if (changed) $('tool-panel').querySelector('.panel-scroll').scrollTop = 0;
+  $('template-nav').hidden=!open||panel!=='templates';
+  $('panel-toggle').setAttribute('aria-expanded',String(open));
+  $('panel-toggle').setAttribute('aria-label',open?'Hide tool panel':'Show tool panel');
+  if (changed) $('tool-panel').querySelector('.panel-scroll').scrollTop=0;
+  if (open && panel==='projects') renderProjects();
+  if (open && panel==='symbols') renderSymbols();
 }
-for (const button of panelTools) {
-  button.addEventListener('click', () => {
-    const panel = button.dataset.panel;
-    const collapse = button.classList.contains('tool') && activePanel === panel && editor.classList.contains('panel-open');
-    showPanel(panel, !collapse);
-  });
-}
-$('panel-toggle').addEventListener('click', () => showPanel(activePanel, !editor.classList.contains('panel-open')));
-mobile.addEventListener('change', ({matches}) => showPanel(activePanel, !matches));
-showPanel(activePanel, !mobile.matches);
+for (const button of panelTools) button.addEventListener('click',()=>{
+  const panel=button.dataset.panel;
+  const collapse=button.classList.contains('tool') && activePanel===panel && editor.classList.contains('panel-open');
+  showPanel(panel,!collapse);
+});
+$('panel-toggle').addEventListener('click',()=>showPanel(activePanel,!editor.classList.contains('panel-open')));
+mobile.addEventListener('change',({matches})=>showPanel(activePanel,!matches));
 
-function renderTemplates() {
-  const query = $('template-search').value.trim().toLowerCase();
-  const region = templateRegions[activeCategory];
-  const matching = templates.filter(({title}) => (!region || region.includes(title)) && title.toLowerCase().includes(query));
-  $('template-grid').replaceChildren(...matching.map((template, index) =>
-    sampleButton(template.title, template, 'template-' + index, () => replace(template))));
-  if (!matching.length) $('template-grid').textContent = 'No matching flags.';
+const tile=(name,mark,action)=>{
+  const button=document.createElement('button');
+  button.type='button';
+  button.className='tile';
+  button.title=name;
+  button.innerHTML=`<span class="sample" aria-hidden="true">${mark}</span><span class="tile-label">${escapes(name)}</span>`;
+  button.addEventListener('click',action);
+  return button;
+};
+const originalRegion=(title)=>Object.entries(templateRegions).find(([,names])=>names.includes(title))?.[0] ?? 'Other';
+const localDesigns=templates.map((design)=>({title:design.title,region:originalRegion(design.title),design}));
+let loadedFlags=null;
+let templateLimit=36;
+let templateGeneration=0;
+let usingTemplate=false;
+async function renderTemplates() {
+  const generation=++templateGeneration;
+  const query=$('template-search').value.trim().toLowerCase();
+  const status=$('template-status');
+  if (!loadedFlags) {
+    status.textContent='Loading flag catalog…';
+    try {loadedFlags=await flagCatalog();}
+    catch { if(generation===templateGeneration) status.textContent='The full catalog could not load. Showing built-in designs.'; }
+  }
+  if(generation!==templateGeneration) return;
+  const external=loadedFlags || [];
+  const labels=new Set(external.map(({title})=>title.toLowerCase()));
+  const filtered=[...external,...localDesigns.filter(({title})=>!labels.has(title.toLowerCase()))]
+    .filter(({title,region})=>(activeCategory==='all'||activeCategory===region)&&title.toLowerCase().includes(query))
+    .sort((a,b)=>a.title.localeCompare(b.title));
+  const list=$('template-grid');
+  list.replaceChildren();
+  for (const [index,entry] of filtered.slice(0,templateLimit).entries()) {
+    const mark=entry.design ? svg(entry.design,{prefix:'template-'+index}) : `<img src="${entry.path}" alt="" loading="lazy" decoding="async">`;
+    list.append(tile(entry.title,mark,()=>applyTemplate(entry)));
+  }
+  if (loadedFlags) status.textContent=filtered.length?filtered.length+' flags':'No matching flags.';
+  $('more-templates').hidden=templateLimit>=filtered.length;
 }
-function chooseCategory(category) {
-  activeCategory = category;
-  for (const control of categories) control.setAttribute('aria-pressed', String(control.dataset.category === category));
-  $('random-styles').hidden = category !== 'random';
-  $('country-templates').hidden = category === 'random';
-  $('template-region').value = category === 'random' ? 'all' : category;
-  $('template-search').value = '';
-  if (category !== 'random') renderTemplates();
+async function applyTemplate(entry) {
+  if (usingTemplate) return;
+  usingTemplate=true;
+  const status=$('template-status');
+  const mode=$('template-mode').value;
+  const version=stateVersion;
+  status.textContent='Opening '+entry.title+'…';
+  try {
+    if (entry.design && mode==='replace') replace(entry.design);
+    else if (entry.design) {
+      const layers=uniqueLayers(entry.design.layers);
+      const group=uid();
+      layers.forEach((layer)=>{layer.group=group;});
+      if (!entry.design.transparent) layers.unshift(normalizeLayer({...object('Background','pattern',entry.design.background),group,pattern:{mode:'Horizontal',count:1}}));
+      appendLayers(layers,false);
+    } else {
+      const layer=await artFor(entry);
+      if (version!==stateVersion) { status.textContent='The flag changed while loading. Select the template again.'; return; }
+      const isVector=layer.type==='vector';
+      if (mode==='replace') {
+        const [w,h]=entry.ratio;
+        const unit=Math.max(w,h)/1000;
+        replace({...blank(),title:entry.title,ratio:'custom',customWidth:w/unit,customHeight:h/unit,transparent:true,layers:[{...layer,fit:'stretch'}]});
+      } else if (mode==='overlay' && isVector && layer.vector.parts.length<=200 && doc.layers.length+layer.vector.parts.length<=MAX_LAYERS) {
+        const group=uid();
+        appendLayers(layer.vector.parts.map((part,i)=>({...importedVector(entry.title+' · '+(i+1),{box:layer.vector.box,parts:[part]}),group,fit:'cover'})),false);
+      } else {
+        appendLayers([{...layer,fit:mode==='stretch'?'stretch':'cover'}],false);
+      }
+      if (!isVector) notify('This flag was added as artwork. Its details are preserved.');
+      else if (mode==='overlay' && layer.vector.parts.length>200) notify('This detailed flag was added as one recolorable vector layer.');
+    }
+    if (mobile.matches) showPanel('templates',false);
+    status.textContent='Opened '+entry.title;
+  } catch (error) { status.textContent=error.message || 'Could not open this flag.'; }
+  finally {usingTemplate=false;}
+}
+function category(name) {
+  activeCategory=name;
+  for (const button of categories) button.setAttribute('aria-pressed',String(button.dataset.category===name));
+  $('random-styles').hidden=name!=='random';
+  $('country-templates').hidden=name==='random';
+  $('template-region').value=name==='random'?'all':name;
+  $('template-search').value='';
+  templateLimit=36;
+  if (name!=='random') renderTemplates();
   showPanel('templates');
-  $('tool-panel').querySelector('.panel-scroll').scrollTop = 0;
 }
-for (const button of categories) button.addEventListener('click', () => chooseCategory(button.dataset.category));
-$('template-region').addEventListener('change', ({target}) => chooseCategory(target.value));
-$('template-search').addEventListener('input', renderTemplates);
+for (const button of categories) button.addEventListener('click',()=>category(button.dataset.category));
+$('template-region').addEventListener('change',({target})=>category(target.value));
+$('template-search').addEventListener('input',()=>{templateLimit=36;renderTemplates();});
+$('more-templates').addEventListener('click',()=>{templateLimit+=36;renderTemplates();});
 
-const enabledStyles = new Set(Object.values(randomStyles).flat().filter(({title}) => title !== 'Real flags'));
-function generateRandom() {
-  if (!enabledStyles.size) {
-    chooseCategory('random');
-    notify('Select at least one style to create a random flag.');
-    return;
-  }
-  replace(randomFlag([...enabledStyles]));
+const enabledStyles=new Set(Object.values(randomStyles).flat().filter(({title})=>title!=='Real flags'));
+function toggleStyle(style,button,on) {
+  if (on) enabledStyles.add(style);
+  else enabledStyles.delete(style);
+  button.setAttribute('aria-pressed',String(on));
 }
-for (const [groupIndex, [name, styles]] of Object.entries(randomStyles).entries()) {
-  const group = document.createElement('section');
-  group.className = 'style-group';
-  group.innerHTML = `<div class="section-heading"><h2>${name}</h2><div class="group-actions"><button type="button" data-all>All</button>·<button type="button" data-none>None</button></div></div><div class="tiles"></div>`;
-  group.querySelector('[data-all]').setAttribute('aria-label', 'Select all ' + name + ' styles');
-  group.querySelector('[data-none]').setAttribute('aria-label', 'Clear all ' + name + ' styles');
-  const buttons = styles.map((style, index) => {
-    const button = sampleButton(style.title, style, `style-${groupIndex}-${index}`, () => {
-      setStyle(style, button, !enabledStyles.has(style));
-    });
-    button.insertAdjacentHTML('beforeend', `<span class="tick" aria-hidden="true">${icon('check')}</span>`);
-    setStyle(style, button, enabledStyles.has(style));
+for (const [index,[name,styles]] of Object.entries(randomStyles).entries()) {
+  const group=document.createElement('section');
+  group.className='style-group';
+  group.innerHTML=`<div class="section-heading"><h2>${name}</h2><div class="group-actions"><button type="button" data-all aria-label="Select all ${name} styles">All</button>·<button type="button" data-none aria-label="Clear all ${name} styles">None</button></div></div><div class="tiles"></div>`;
+  const buttons=styles.map((style,i)=>{
+    const button=tile(style.title,svg(style,{prefix:'style-'+index+'-'+i}),()=>toggleStyle(style,button,!enabledStyles.has(style)));
+    button.insertAdjacentHTML('beforeend',`<span class="tick" aria-hidden="true">${icon('check')}</span>`);
+    toggleStyle(style,button,enabledStyles.has(style));
     return button;
   });
   group.querySelector('.tiles').append(...buttons);
-  group.querySelector('[data-all]').addEventListener('click', () => styles.forEach((style, i) => setStyle(style, buttons[i], true)));
-  group.querySelector('[data-none]').addEventListener('click', () => styles.forEach((style, i) => setStyle(style, buttons[i], false)));
+  group.querySelector('[data-all]').addEventListener('click',()=>styles.forEach((style,i)=>toggleStyle(style,buttons[i],true)));
+  group.querySelector('[data-none]').addEventListener('click',()=>styles.forEach((style,i)=>toggleStyle(style,buttons[i],false)));
   $('style-groups').append(group);
 }
-function setStyle(style, button, enabled) {
-  if (enabled) enabledStyles.add(style);
-  else enabledStyles.delete(style);
-  button.setAttribute('aria-pressed', String(enabled));
+function randomize() {
+  if (!enabledStyles.size) {category('random');notify('Select at least one random style.');return;}
+  replace(randomFlag([...enabledStyles]));
 }
-for (const [id, list] of [['field-grid', fields], ['shape-grid', shapes], ['symbol-grid', symbols]]) {
-  for (const [index, [name, value]] of Object.entries(list).entries()) {
-    const makeLayer = () => id === 'field-grid' ? field(name) : object(name, value, '#fff0d9', 50, 50, 60);
-    const preview = {...blank(), background: '#394d70', layers: [makeLayer()]};
-    $(id).append(sampleButton(name, preview, id + '-' + index, () => add(makeLayer())));
+$('surprise').addEventListener('click',randomize);
+$('quick-random').addEventListener('click',randomize);
+
+function initialPaint() {
+  if (doc.layers.length || doc.transparent) return '#fff1dc';
+  const [r,g,b]=doc.background.slice(1).match(/../g).map((channel)=>parseInt(channel,16));
+  return r*.2126+g*.7152+b*.0722>140 ? '#263955' : '#fff1dc';
+}
+function generated(name,type,paint='#fff1dc') {
+  const layer=object(name,type,paint,50,50,34);
+  if (generatorFields[type]) layer.generator=readFields({},generatorFields[type]);
+  return normalizeLayer(layer);
+}
+function addSymbol(layer) {
+  if (replacingSource) {
+    const target=doc.layers.find(({id})=>id===replacingSource);
+    replacingSource=null;
+    if (!target || target.locked || target.type!=='repeat') return;
+    commit(()=>{
+      if (target.name===target.source.name+' field') target.name=layer.name+' field';
+      target.source=layer;
+      target.colors=layer.colors.map((paint,i)=>target.colors[i] ?? paint);
+    },{ids:[target.id]});
+    showPanel('position');
+    notify('Field source replaced.');
+  } else if (newField) {
+    newField=false;
+    appendLayers([newRepeat(layer)]);
+    showPanel('position');
+  } else {
+    appendLayers([layer]);
+    if (mobile.matches) showPanel(activePanel,false);
   }
 }
-for (const [name, fill] of Object.entries({
-  White:'#ffffff', Black:'#111111', Red:'#c81035', Gold:'#ffcb05',
-  Green:'#007a3d', Blue:'#003f87', Navy:'#16294d', Purple:'#643b79',
-})) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.title = name;
-  button.setAttribute('aria-label', name + ' background');
-  button.style.setProperty('--swatch', fill);
-  button.addEventListener('click', () => edit(() => {
-    doc.background = fill;
-    doc.transparent = false;
-  }));
-  $('palette-grid').append(button);
+const common=Object.entries(symbols).map(([name,type])=>({name,category:'Common',type}));
+let regionEntries=null;
+let regionLimit=36;
+let symbolGeneration=0;
+async function renderSymbols() {
+  const generation=++symbolGeneration;
+  const query=$('symbol-search').value.trim().toLowerCase();
+  const category=$('symbol-category').value;
+  const status=$('symbols-status');
+  const includeRegions=category==='Regions' || category==='All' && query.length>=2;
+  if (includeRegions && !regionEntries) {
+    status.textContent='Loading silhouettes…';
+    try {regionEntries=(await regionCatalog()).map(([name,d])=>({name,category:'Regions',d}));}
+    catch {if(generation===symbolGeneration) status.textContent='Silhouettes could not load. Try again.';}
+  }
+  if (generation!==symbolGeneration) return;
+  const all=[...common,...originalSymbols,...(includeRegions?(regionEntries||[]):[])].filter(({name,category:group})=>
+    (category==='All'||group===category)&&name.toLowerCase().includes(query));
+  const list=$('symbol-grid');
+  list.replaceChildren();
+  for (const [i,item] of all.slice(0,regionLimit).entries()) {
+    const build=(paint='#fff1dc')=>item.type?generated(item.name,item.type,paint):outlineSymbol(item.name,item.d,paint);
+    const mark=svg({...blank(),transparent:false,background:'#394d70',layers:[{...build(),size:73}]},{prefix:'emblem-'+i});
+    list.append(tile(item.name,mark,()=>addSymbol(build(initialPaint()))));
+  }
+  if (!includeRegions||regionEntries) status.textContent=all.length?all.length+' symbols':'No matching symbols.';
+  $('more-symbols').hidden=regionLimit>=all.length;
 }
-for (const button of document.querySelectorAll('[data-close]')) {
-  button.addEventListener('click', () => $(button.dataset.close).close());
+$('symbol-search').addEventListener('input',()=>{regionLimit=36;renderSymbols();});
+$('symbol-category').addEventListener('change',()=>{regionLimit=36;renderSymbols();});
+$('more-symbols').addEventListener('click',()=>{regionLimit+=36;renderSymbols();});
+for (const [id,entries] of [['field-grid',Object.entries(fields)],['shape-grid',Object.entries({...shapes,Star:'star',Crescent:'crescent',Sun:'sun',Cross:'cross',Polygon:'polygon'})]]) {
+  for (const [i,[name,value]] of entries.entries()) {
+    const make=(paint='#fff1dc')=>id==='field-grid'?normalizeLayer(field(name)):generated(name,value,paint);
+    const sample=make();
+    if (!isField(sample)) sample.size=65;
+    const preview={...blank(),background:'#394d70',layers:[sample]};
+    $(id).append(tile(name,svg(preview,{prefix:id+'-'+i}),()=>{
+      appendLayers([make(initialPaint())]);
+      if (mobile.matches) showPanel('position');
+    }));
+  }
 }
-$('add-text').addEventListener('click', () => {
-  add({...object('Text','text'), text: 'Your text', textStyle: 'straight'});
+$('add-pattern').addEventListener('click',()=>{
+  appendLayers([normalizeLayer({...object('Pattern','pattern','#ae1b39'),colors:['#ae1b39','#f5f3e6','#1f3053'],pattern:{mode:'Horizontal',count:3}})]);
+  showPanel('position');
+});
+$('new-star-field').addEventListener('click',()=>{
+  appendLayers([newRepeat(generated('Star','star',initialPaint()),'Ring')]);
+  showPanel('position');
+});
+$('new-element-field').addEventListener('click',()=>{
+  newField=true;
+  showPanel('symbols');
+  notify('Choose a symbol to repeat.');
+});
+$('add-text').addEventListener('click',()=>{
+  appendLayers([normalizeLayer({...object('Text','text',initialPaint()),text:'Your text'})]);
+  showPanel('position');
   $('properties').querySelector('[data-property="text"]')?.select();
 });
-$('add-image').addEventListener('click', () => imageInput.click());
-imageInput.addEventListener('change', async () => {
-  const file = imageInput.files?.[0];
-  imageInput.value = '';
+
+const imageInput=$('image-input');
+$('add-image').addEventListener('click',()=>imageInput.click());
+for (const button of document.querySelectorAll('[data-trigger-import]')) button.addEventListener('click',()=>imageInput.click());
+imageInput.addEventListener('change',async()=>{
+  const file=imageInput.files?.[0];
+  imageInput.value='';
   if (!file) return;
-  if (!['image/png','image/jpeg','image/webp'].includes(file.type) || file.size > 1_400_000) {
-    notify('Choose a PNG, JPG, or WebP image under 1.4 MB.');
-    return;
-  }
-  const image = new FileReader();
-  image.onerror = () => notify('The image could not be read.');
-  image.onload = async () => {
-    try {
-      const decoded = new Image();
-      decoded.src = image.result;
-      await decoded.decode();
-      add({...object(file.name.slice(0, 40), 'image'), href: image.result,
-        aspect: num(decoded.naturalWidth / decoded.naturalHeight, .03, 30, 1)});
-    } catch {
-      notify('The image could not be opened.');
+  if (file.size>7_500_000) {notify('Choose a file under 7.5 MB.');return;}
+  const version=stateVersion;
+  try {
+    const name=file.name.replace(/\.[^.]+$/,'').slice(0,60)||'Imported artwork';
+    let layer;
+    if (file.type==='image/svg+xml'||/\.svg$/i.test(file.name)) layer=importedVector(name,readSvg(await file.text()));
+    else {
+      if (!['image/png','image/jpeg','image/webp'].includes(file.type)) throw new Error('Choose SVG, PNG, JPG, or WebP.');
+      const url=URL.createObjectURL(file);
+      try {
+        const image=new Image();
+        image.src=url;
+        await image.decode();
+        const canvas=document.createElement('canvas');
+        const scale=Math.min(1,1800/Math.max(image.naturalWidth,image.naturalHeight));
+        canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));
+        canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+        canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
+        layer=normalizeLayer({...object(name,'image'),href:canvas.toDataURL(file.type,.92),aspect:image.naturalWidth/image.naturalHeight});
+      } finally {URL.revokeObjectURL(url);}
     }
-  };
-  image.readAsDataURL(file);
+    if (version!==stateVersion) {notify('The flag changed while importing. Choose the file again.');return;}
+    addSymbol(layer);
+    notify(layer.type==='vector'?'Editable SVG imported.':'Image added.');
+  } catch(error) {notify(error.message || 'This image could not be opened.');}
 });
 
-function downloadBlob(blob, name) {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = name;
-  document.body.append(anchor);
-  anchor.click();
-  anchor.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 30000);
+function renderPalettes(active=$('palette-family').value || 'Standard') {
+  const select=$('palette-family');
+  select.replaceChildren(...Object.keys(palettes).map((name)=>new Option(name,name)));
+  select.value=Object.hasOwn(palettes,active)?active:'Standard';
+  const list=$('palette-grid');
+  list.replaceChildren();
+  for (const fill of palettes[select.value]) {
+    const button=document.createElement('button');
+    button.type='button';
+    button.style.setProperty('--swatch',fill);
+    button.title=fill;
+    button.setAttribute('aria-label','Use palette color '+fill);
+    button.addEventListener('click',()=>{
+      if (unlocked().some((item)=>item.type!=='image'&&item.colors.length)) applyPaint(0,fill);
+      else commit(()=>{doc.background=fill;doc.transparent=false;});
+    });
+    list.append(button);
+  }
 }
-const basename = () => doc.title.normalize('NFKD').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'flag';
-$('save-project').addEventListener('click', () => downloadBlob(
-  new Blob([JSON.stringify({version: 1, document: doc}, null, 2)], {type: 'application/json'}), basename() + '.bannerbench.json'
-));
-$('open-project').addEventListener('click', () => projectInput.click());
-projectInput.addEventListener('change', async () => {
-  const file = projectInput.files?.[0];
-  projectInput.value = '';
+$('palette-family').addEventListener('change',({target})=>renderPalettes(target.value));
+$('save-palette').addEventListener('click',()=>{
+  const name=prompt('Name this palette',doc.title)?.trim().slice(0,45);
+  if (!name) return;
+  const title=Object.hasOwn(basePalettes,name)?name+' (custom)':name;
+  const colors=[...new Set([doc.background,...doc.layers.flatMap(({colors:layerColors})=>layerColors)])].slice(0,24);
+  palettes[title]=colors;
+  try {
+    localStorage.setItem('glavier:palettes',JSON.stringify(Object.fromEntries(Object.entries(palettes).filter(([key])=>!Object.hasOwn(basePalettes,key)))));
+    $('palette-status').textContent='Palette saved in this browser.';
+  } catch { $('palette-status').textContent='Palette available for this session.'; }
+  renderPalettes(title);
+});
+function applyPalette(next,list) {
+  const mapping=new Map();
+  const recolor=(value)=>{
+    if (!value) return value;
+    if (!mapping.has(value)) mapping.set(value,list[mapping.size%list.length]);
+    return mapping.get(value);
+  };
+  next.background=recolor(next.background);
+  for (const layer of next.layers.filter((item)=>!item.locked)) {
+    layer.colors=layer.colors.map(recolor);
+    if (layer.strokeWidth) layer.stroke=recolor(layer.stroke);
+    for (const stop of layer.gradient?.stops||[]) stop.color=recolor(stop.color);
+  }
+}
+let paletteSelection;
+$('apply-palette').addEventListener('click',()=>{
+  paletteSelection=palettes[$('palette-family').value];
+  if (!paletteSelection?.length) return;
+  const preview=clone(doc);
+  applyPalette(preview,paletteSelection);
+  $('palette-preview').innerHTML=svg(preview,{prefix:'palette-sample'});
+  $('palette-dialog').showModal();
+});
+$('confirm-palette').addEventListener('click',()=>{
+  commit(()=>applyPalette(doc,paletteSelection));
+  $('palette-dialog').close();
+  $('palette-status').textContent='Palette applied. Undo to restore the prior colors.';
+});
+renderPalettes();
+
+function activateProject(record) {
+  currentProject=record;
+  doc=normalize(record.doc);
+  setActive(record.id);
+  setSelection([]);
+  history.length=0;
+  future.length=0;
+  stateVersion++;
+  $('save-state').textContent='Saved in this browser';
+  render();
+  if (activePanel==='projects') renderProjects();
+}
+async function createProject(design=blank()) {
+  finishPaint();
+  if (!documentLibrary) { replace(design);return;}
+  try {
+    await queuedWrite.catch(()=>{});
+    const record=makeProject(normalize(design));
+    await writeProject(documentLibrary,record);
+    activateProject(record);
+  } catch {notify('Could not create a project. Save the current flag to a file.');}
+}
+function projectCard(record) {
+  const card=document.createElement('article');
+  const {doc:flag,deleted,id}=record;
+  card.className='project-item'+(currentProject?.id===id?' active':'');
+  const open=document.createElement('button');
+  open.type='button';
+  open.className='open-tile';
+  open.setAttribute('aria-label',(deleted?'Restore ':'Open ')+flag.title);
+  const preview=document.createElement('span');
+  preview.className='thumb';
+  try {
+    // Keep the list responsive for projects with hundreds of paths or many photos.
+    const lightweight={...flag,layers:flag.layers.filter((layer)=>layer.type!=='image'&&layer.type!=='vector').slice(0,32)};
+    preview.innerHTML=svg(normalize(lightweight),{prefix:'project-'+id});
+    if (flag.layers.length && !lightweight.layers.length) {
+      preview.style.background=flag.background;
+      preview.innerHTML=glyph('flag');
+    }
+  } catch {preview.innerHTML=glyph('flag');}
+  const title=document.createElement('span');
+  title.textContent=flag.title;
+  open.append(preview,title);
+  open.addEventListener('click',async()=>{
+    try {
+      await queuedWrite.catch(()=>{});
+      if (deleted) {
+        const recovered={...record,deleted:false,updated:Date.now()};
+        await writeProject(documentLibrary,recovered);
+        activateProject(recovered);
+        notify('Project restored.');
+      } else {
+        const fresh=(await projectList(documentLibrary)).find((entry)=>entry.id===id&&!entry.deleted);
+        if (fresh) activateProject(fresh);
+      }
+    } catch(error) { notify(error.message || 'This project could not be opened.'); }
+  });
+  card.append(open);
+  if (deleted) return card;
+  const actions=document.createElement('button');
+  actions.type='button';
+  actions.className='icon-button';
+  actions.innerHTML=glyph('dots');
+  actions.setAttribute('aria-label','Actions for '+flag.title);
+  const menu=document.createElement('div');
+  menu.className='project-actions panel-button-row';
+  menu.hidden=true;
+  menu.innerHTML='<button type="button" class="button" data-project-command="rename">Rename</button><button type="button" class="button" data-project-command="duplicate">Duplicate</button><button type="button" class="button" data-project-command="delete">Delete</button>';
+  actions.setAttribute('aria-expanded','false');
+  actions.addEventListener('click',()=>{menu.hidden=!menu.hidden;actions.setAttribute('aria-expanded',String(!menu.hidden));});
+  menu.addEventListener('click',async(event)=>{
+    const command=event.target.closest('[data-project-command]')?.dataset.projectCommand;
+    if (!command) return;
+    try {
+      await queuedWrite.catch(()=>{});
+      const latest=(await projectList(documentLibrary)).find((item)=>item.id===id&&!item.deleted);
+      if (!latest) return;
+      if (command==='duplicate') await createProject({...latest.doc,title:(latest.doc.title+' copy').slice(0,60)});
+      if (command==='rename') {
+        const name=prompt('Rename project',latest.doc.title)?.trim().slice(0,60);
+        if (!name) return;
+        if (currentProject?.id===id) commit(()=>{doc.title=name;});
+        else await writeProject(documentLibrary,{...latest,doc:{...latest.doc,title:name},updated:Date.now()});
+      }
+      if (command==='delete') {
+        await writeProject(documentLibrary,{...latest,deleted:true,updated:Date.now()});
+        if (currentProject?.id===id) {
+          const available=(await projectList(documentLibrary)).filter((p)=>!p.deleted).sort((a,b)=>b.updated-a.updated);
+          if (available.length) activateProject(available[0]);
+          else await createProject();
+        }
+        notify('Project moved to Recently deleted.');
+      }
+      renderProjects();
+    } catch(error) {notify(error.message || 'The project could not be updated.');}
+  });
+  card.append(actions,menu);
+  return card;
+}
+let projectView=0;
+async function renderProjects() {
+  const generation=++projectView;
+  const status=$('projects-status');
+  if (!documentLibrary) {status.textContent='Local projects are unavailable. Use Save project to download a file.';return;}
+  try {
+    await queuedWrite.catch(()=>{});
+    const records=(await projectList(documentLibrary)).sort((a,b)=>b.updated-a.updated);
+    if (generation!==projectView) return;
+    const active=records.filter((record)=>!record.deleted);
+    const archived=records.filter((record)=>record.deleted);
+    status.textContent=active.length===1?'1 local project':active.length+' local projects';
+    $('projects-list').replaceChildren(...active.map(projectCard));
+    $('trash-list').replaceChildren(...archived.map(projectCard));
+    $('project-trash').hidden=!archived.length;
+  } catch {status.textContent='The project list could not be loaded.';}
+}
+$('new-project').addEventListener('click',()=>createProject());
+$('new').addEventListener('click',()=>createProject());
+$('save-project').addEventListener('click',()=>{
+  finishPaint();
+  downloadBlob(new Blob([JSON.stringify({version:2,document:doc},null,2)],{type:'application/json'}),fileStem(doc.title)+'.glavier.json');
+});
+$('open-project').addEventListener('click',()=>$('project-input').click());
+$('project-input').addEventListener('change',async({target})=>{
+  const file=target.files?.[0];
+  target.value='';
   if (!file) return;
   try {
-    if (file.size > 120_000_000) throw new Error('This project exceeds the 120 MB file limit.');
-    const raw = JSON.parse(await file.text());
-    if (raw?.version !== 1) throw new Error('Choose a Bannerbench project file.');
-    replace(normalize(raw.document));
+    if (file.size>120_000_000) throw new Error('Choose a project file under 120 MB.');
+    const raw=JSON.parse(await file.text());
+    if (![1,2].includes(raw?.version)) throw new Error('Choose a supported Glavier or legacy project file.');
+    await createProject(normalize(raw.document));
     notify('Project opened.');
-  } catch (error) {
-    notify(error instanceof SyntaxError ? 'That file is not valid JSON.' : error.message || 'The project could not be opened.');
-  }
+  } catch(error) {notify(error instanceof SyntaxError?'This file is not valid JSON.':error.message);}
 });
-function updateExport() {
-  const [w, h] = dimensions(doc);
-  const vector = $('format').value === 'SVG';
-  $('scale').disabled = vector;
-  const scale = vector ? 1 : Number($('scale').value);
-  $('export-size').textContent = vector ? `Scalable vector · ${w} × ${h} view box` : `${w * scale} × ${h * scale} px`;
-}
-$('open-export').addEventListener('click', () => {
-  $('export-status').textContent = '';
-  updateExport();
-  $('export-dialog').showModal();
-});
-$('format').addEventListener('change', updateExport);
-$('scale').addEventListener('change', updateExport);
-async function raster(vector, width, height, format) {
-  const url = URL.createObjectURL(vector);
-  try {
-    const image = new Image();
-    image.src = url;
-    await image.decode();
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const context = canvas.getContext('2d');
-    if (format !== 'PNG') {
-      context.fillStyle = '#fff';
-      context.fillRect(0, 0, width, height);
-    }
-    context.drawImage(image, 0, 0, width, height);
-    return await new Promise((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('Image encoding failed.')), format === 'PNG' ? 'image/png' : 'image/jpeg', .95));
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-function pdf(jpeg, width, height) {
-  const w = (width * .75).toFixed(2);
-  const h = (height * .75).toFixed(2);
-  const stream = `q\n${w} 0 0 ${h} 0 0 cm\n/Flag Do\nQ\n`;
-  const encoder = new TextEncoder();
-  const parts = [];
-  const offsets = [];
-  let length = 0;
-  function append(part) {
-    const bytes = typeof part === 'string' ? encoder.encode(part) : part;
-    parts.push(bytes);
-    length += bytes.byteLength;
-  }
-  function entry(...data) {
-    offsets.push(length);
-    append(`${offsets.length} 0 obj\n`);
-    data.forEach(append);
-    append('\nendobj\n');
-  }
-  append('%PDF-1.4\n');
-  entry('<< /Type /Catalog /Pages 2 0 R >>');
-  entry('<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
-  entry(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${w} ${h}] /Resources << /XObject << /Flag 4 0 R >> >> /Contents 5 0 R >>`);
-  entry(`<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.byteLength} >>\nstream\n`, jpeg, '\nendstream');
-  entry(`<< /Length ${stream.length} >>\nstream\n${stream}endstream`);
-  const xref = length;
-  append(`xref\n0 ${offsets.length + 1}\n0000000000 65535 f \n`);
-  offsets.forEach((offset) => append(`${String(offset).padStart(10, '0')} 00000 n \n`));
-  append(`trailer\n<< /Size ${offsets.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
-  return new Blob(parts, {type:'application/pdf'});
-}
-$('download').addEventListener('click', async () => {
-  const button = $('download');
-  const status = $('export-status');
-  const format = $('format').value;
-  const scale = Number($('scale').value);
-  const file = basename() + '.' + format.toLowerCase();
-  status.textContent = 'Preparing download…';
-  button.disabled = true;
-  try {
-    const vector = new Blob([svg(doc)], {type: 'image/svg+xml;charset=utf-8'});
-    let output = vector;
-    if (format !== 'SVG') {
-      const [w, h] = dimensions(doc).map((side) => side * scale);
-      output = await raster(vector, w, h, format);
-      if (format === 'PDF') output = pdf(await output.arrayBuffer(), w, h);
-    }
-    downloadBlob(output, file);
-    status.textContent = 'Download ready.';
-  } catch {
-    status.textContent = 'Export failed. Try a lower resolution or download as SVG.';
-  } finally {
-    button.disabled = false;
-  }
-});
-render();
+for (const button of document.querySelectorAll('[data-close]')) button.addEventListener('click',()=>$(button.dataset.close).close());
+setupExport(()=>doc,notify);
+showPanel(activePanel,!mobile.matches);
+editor.inert=true;
+$('save-state').textContent='Opening project…';
+try {
+  documentLibrary=await openLibrary();
+  const project=await restoreProject(documentLibrary,doc);
+  activateProject(project);
+} catch {
+  $('save-state').textContent='Use Save project to keep changes';
+  render();
+} finally { editor.inert=false; }

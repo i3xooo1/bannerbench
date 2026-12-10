@@ -1,23 +1,23 @@
-# Bannerbench
+# Glavier
 
-Bannerbench is a browser-based flag editor for creating flags from editable fields, shapes, symbols, text, and uploaded images.
+Glavier is an open-source, browser-based flag editor. [Open Glavier](https://glaiver.com/).
 
-- [Open the editor](https://glaiver.com/)
+Choose a template or start a blank flag. Add shapes, symbols, text, patterns, and your own artwork. Use **Repeat** to arrange a selected symbol in a row, staggered grid, ring, or concentric rings. Repeat fields remain editable and can be expanded into individual layers. Use **Tools → Canvas grid** for visual guides and snapping.
 
-Start with a blank flag, an editable template, or a random design. Select layers on the canvas or in the inspector, drag symbols into place, and adjust colors, proportions, and silhouettes. Export as PNG, JPEG, PDF, or SVG. Use **Save project** to download an editable JSON file. The current project also saves in browser storage. Uploaded images and project files stay in the browser.
+Glavier keeps projects, palettes, and canvas preferences in the browser. Use **Projects** to switch between designs or recover a recently deleted design. **Save project** downloads editable JSON. The editor can also open previously saved version 1 project files and migrate a version 1 browser save.
+
+Export PNG, JPG, SVG, or PDF, or print from the export panel. Color, shape, and arrangement changes use the same SVG renderer in the editor and export. Detailed catalog flags with unsupported SVG features retain their complete art as embedded artwork. Simple imported vectors remain recolorable and editable.
 
 ## Run locally
 
-Bannerbench has no build step or application server dependencies.
+No build step or application backend is needed.
 
-```sh
+~~~sh
 python3 -m http.server 8000 --directory public
-```
+~~~
 
-Open http://localhost:8000. For deployment, serve the contents of `public/` from a static web host over HTTPS.
-
-The editor recreates the public flag-editing workspace of [Flag Creator](https://flag-creator.com/). Bannerbench runs independently with its own interface code, editable template artwork, project files, and export pipeline. Some national and regional emblems are simplified in the templates.
+Open http://localhost:8000. In production, serve the contents of public/ from a static HTTPS virtual host. The hosted editor runs on Caddy.
 
 ## License
 
-[MIT](LICENSE)
+Glavier source is distributed under the [MIT license](LICENSE). See [asset credits](ASSET-CREDITS.md) for the bundled flag artwork and geographic data.

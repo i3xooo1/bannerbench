@@ -1,5 +1,9 @@
+import {fonts, generatorFields, gridDefaults, guidesMarkup, patterns, radial, readFields, repeatPositions, repeatSettings, shapeDefaults, silhouettePath} from './artwork.js';
+import {cleanVector, safeId, vectorColors, vectorMarkup} from './vector.js';
+
+export const MAX_LAYERS = 600;
 const colors = ['#253e99', '#f9eee0', '#ed714e', '#15234a', '#f4bc55', '#23755a', '#812b4b'];
-export const silhouettes = ['rectangle', 'swallowtail', 'pennant', 'diamond', 'circle', 'shield'];
+export const silhouettes = ['rectangle', 'swallowtail', 'pennant', 'diamond', 'circle', 'shield', 'rounded', 'tapered', 'banner'];
 export const ratios = ['3:2', '2:1', '5:3', '4:3', '1:1'];
 export const fields = {
   'Horizontal halves': ['h2', 'horizontal', 2],
@@ -29,7 +33,7 @@ export const symbols = {
   'Fleur-de-lis': 'fleur', Leaf: 'leaf', 'Lightning bolt': 'bolt',
 };
 const fieldTypes = new Set(Object.values(fields).map(([type]) => type));
-const shapeTypes = new Set([...Object.values(shapes), ...Object.values(symbols), 'text', 'image']);
+const shapeTypes = new Set([...Object.values(shapes), ...Object.values(symbols), 'text', 'image', 'repeat', 'polygon', 'pattern', 'vector', 'stroke']);
 export const color = (value, fallback = '#ffffff') => /^#[a-f\d]{6}$/i.test(value) ? value : fallback;
 export const num = (value, min, max, fallback) => {
   const parsed = typeof value === 'number' || typeof value === 'string' && value.trim() ? Number(value) : NaN;
@@ -43,7 +47,7 @@ export const escapes = (value) => String(value).replace(/[&<>"']/g, (character) 
 export const clone = (document) => structuredClone(document);
 export function blank() {
   return { title: 'Untitled flag', ratio: '3:2', customWidth: 3, customHeight: 2,
-    silhouette: 'rectangle', background: '#fff4e3', transparent: false, layers: [] };
+    silhouette: 'rectangle', background: '#fff4e3', transparent: false, shapeOptions: {...shapeDefaults}, layers: [] };
 }
 export function field(name, fills = colors) {
   const [type, , count] = fields[name];
@@ -103,6 +107,21 @@ export const templates = [
       return o('Star ' + (index + 1), 'star', '#ffffff', 20 + Math.cos(angle) * 8.2, 26.9 + Math.sin(angle) * 15.6, 5.8);
     }),
   ], {ratio:'custom',customWidth:19,customHeight:10}),
+  design('United States (48 stars)', '#ffffff', [
+    f('Thirteen stripes', ['#b31942','#ffffff']), f('Union canton', ['#0a3161']),
+    ...Array.from({length:48}, (_,i) =>
+      o('Star '+(i+1),'star','#ffffff',(i%8+.5)*5,((Math.floor(i/8)+.5)*7/13/6)*100,4)),
+  ], {ratio:'custom',customWidth:19,customHeight:10}),
+  design('Granite Reach', '#223747', [f('Diagonal halves',['#223747','#457b79']),
+    o('Mountain','mountain','#e8e2cb',50,55,70),o('Star','star','#ffa852',50,28,14)]),
+  design('Larkspur', '#4d3c68', [f('Nordic cross',['#ecd7a1']),
+    o('Leaf','leaf','#ffebc5',74,25,27)]),
+  design('Skyward Republic', '#0e4071', [f('Horizontal halves',['#246990','#0e4071']),
+    o('Compass rose','compass','#ffbc4e',50,50,58)]),
+  design('Copper Coast', '#265661', [f('Diagonal cross',['#dc9257']),
+    o('Sun','sun','#f9d198',50,50,39)]),
+  design('Vale of Snow', '#cee3dd', [f('Hoist triangle',['#284b63']),
+    o('Eight-point star','star8','#ffe2a2',24,50,36)]),
 ];
 export const templateRegions = {
   Americas: ['Canada','Brazil','Argentina','Peru','Colombia'],
@@ -111,8 +130,8 @@ export const templateRegions = {
   Asia: ['Bangladesh','Indonesia','Japan','Thailand'],
   Oceania: ['Micronesia','Palau'],
   States: ['Alabama','New Mexico'],
-  Historical: ['German Empire','United States (13 stars)'],
-  Other: ['Aurora','Blue Hour','Breakwater','Evergreen','Harbor','Signal','Solstice'],
+  Historical: ['German Empire','United States (13 stars)','United States (48 stars)'],
+  Fiction: ['Aurora','Blue Hour','Breakwater','Copper Coast','Evergreen','Granite Reach','Harbor','Larkspur','Signal','Skyward Republic','Solstice','Vale of Snow'],
 };
 export const openingFlag = design('Star-spangled', '#ffffff', [
   f('Eight stripes', ['#af2034','#ffffff','#383664','#af2034','#ffffff','#383664','#af2034','#ffffff']),
@@ -145,7 +164,7 @@ export const randomStyles = {
 export function randomFlag(styles) {
   const pick = (list) => list[Math.floor(Math.random() * list.length)];
   const style = pick(styles);
-  if (style.title === 'Real flags') return clone(pick(templates.filter(({title}) => !templateRegions.Other.includes(title))));
+  if (style.title === 'Real flags') return clone(pick(templates.filter(({title}) => !templateRegions.Fiction.includes(title))));
   const next = clone(style);
   next.title = 'Untitled flag';
   const palettes = {
@@ -164,37 +183,107 @@ export function randomFlag(styles) {
   return next;
 }
 export function normalize(raw) {
-  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.layers) || raw.layers.length > 60) throw new Error('Choose a valid Bannerbench project with at most 60 layers.');
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.layers) || raw.layers.length > MAX_LAYERS) {
+    throw new Error('Choose a valid Glavier project with at most ' + MAX_LAYERS + ' layers.');
+  }
   const doc = blank();
   doc.title = typeof raw.title === 'string' ? raw.title.trim().slice(0, 60) || doc.title : doc.title;
   doc.ratio = [...ratios, 'custom'].includes(raw.ratio) ? raw.ratio : doc.ratio;
-  doc.customWidth = num(raw.customWidth, 1, 100, 3);
-  doc.customHeight = num(raw.customHeight, 1, 100, 2);
+  doc.customWidth = num(raw.customWidth, 1, 2400, 3);
+  doc.customHeight = num(raw.customHeight, 1, 2400, 2);
   doc.silhouette = silhouettes.includes(raw.silhouette) ? raw.silhouette : doc.silhouette;
   doc.background = color(raw.background, doc.background);
   doc.transparent = raw.transparent === true;
+  doc.shapeOptions = {
+    taper: num(raw.shapeOptions?.taper, 0, 98, doc.silhouette === 'pennant' ? 0 : 70),
+    depth: num(raw.shapeOptions?.depth, 1, 95, 24), tails: Math.round(num(raw.shapeOptions?.tails, 1, 8, 1)),
+    gap: num(raw.shapeOptions?.gap, 0, 30, 0), round: num(raw.shapeOptions?.round, 0, 50, 8),
+  };
+  const ids = new Set();
   doc.layers = raw.layers.map((layer) => {
-    if (!layer || !isField(layer) && !shapeTypes.has(layer.type)) throw new Error('The project contains an unsupported layer.');
-    const type = layer.type;
-    const count = isField(layer) ? Object.values(fields).find(([key]) => key === type)[2] : 1;
-    const clean = { ...object(typeof layer.name === 'string' ? layer.name.slice(0, 40) : type, type),
-      colors: Array.from({length: count}, (_, i) => color(layer.colors?.[i], colors[i])),
-      x: num(layer.x, 0, 100, 50), y: num(layer.y, 0, 100, 50), size: num(layer.size, 1, 160, 32),
-      rotation: num(layer.rotation, -360, 360, 0), opacity: num(layer.opacity, 0, 100, 100), hidden: layer.hidden === true };
-    if (type === 'image') {
-      if (typeof layer.href !== 'string' || layer.href.length > 1_900_000 || !validImage.test(layer.href)) throw new Error('The project contains an unsupported image.');
-      clean.href = layer.href;
-      clean.aspect = num(layer.aspect, .03, 30, 1);
-    }
-    if (type === 'text') {
-      clean.text = typeof layer.text === 'string' ? layer.text.slice(0, 70) : 'Your text';
-      clean.textStyle = ['straight','arched','ring'].includes(layer.textStyle) ? layer.textStyle : 'straight';
-    }
-    return clean;
+    const next = cleanLayer(layer);
+    if (ids.has(next.id)) next.id = uid();
+    ids.add(next.id);
+    return next;
   });
   return doc;
 }
-export const isField = (layer) => fieldTypes.has(layer.type);
+
+function cleanLayer(layer, source = false) {
+  if (!layer || typeof layer !== 'object' || !isField(layer) && !shapeTypes.has(layer.type) ||
+      source && !canRepeat(layer)) throw new Error('This project contains an unsupported layer.');
+  const {type} = layer;
+  const clean = {...object(typeof layer.name === 'string' ? layer.name.slice(0, 60) : type, type),
+    id: safeId(layer.id) ? layer.id : uid(),
+    x: num(layer.x, -200, 300, 50), y: num(layer.y, -200, 300, 50), size: num(layer.size, .1, 600, 32),
+    rotation: num(layer.rotation, -360, 360, 0), opacity: num(layer.opacity, 0, 100, 100), hidden: layer.hidden === true,
+    stretchX: num(layer.stretchX, .02, 50, 1), stretchY: num(layer.stretchY, .02, 50, 1),
+    locked: layer.locked === true, lockRatio: layer.lockRatio !== false,
+    stroke: color(layer.stroke, '#191d26'), strokeWidth: num(layer.strokeWidth, 0, 25, 0),
+  };
+  if (safeId(layer.group)) clean.group = layer.group;
+  if (generatorFields[type] && (layer.generator || type === 'polygon')) clean.generator = {...readFields(layer.generator,generatorFields[type]),
+    sunrise: layer.generator?.sunrise === true, alternate: layer.generator?.alternate === true,
+    rayShape: ['Triangle','Rectangle','Round'].includes(layer.generator?.rayShape) ? layer.generator.rayShape : 'Triangle',
+  };
+  let count = fieldTypes.has(type) ? Object.values(fields).find(([key]) => key === type)[2] : type === 'crescent' || type === 'sun' ? 2 : 1;
+  if (type === 'vector') {
+    clean.vector = cleanVector(layer.vector);
+    count = vectorColors(clean.vector).length;
+    clean.aspect = num(clean.vector.box[2] / clean.vector.box[3], .005, 200, 1);
+    if (['cover','stretch'].includes(layer.fit)) clean.fit = layer.fit;
+  }
+  if (type === 'image') {
+    if (typeof layer.href !== 'string' || layer.href.length > 12_000_000 || !validImage.test(layer.href)) throw new Error('This project contains an unsupported image.');
+    clean.href = layer.href;
+    clean.aspect = num(layer.aspect, .005, 200, 1);
+    if (['cover','stretch'].includes(layer.fit)) clean.fit = layer.fit;
+  }
+  if (type === 'text') {
+    clean.text = typeof layer.text === 'string' ? layer.text.slice(0, 160) : 'Your text';
+    clean.textStyle = ['straight','arched','ring'].includes(layer.textStyle) ? layer.textStyle : 'straight';
+    clean.font = fonts.includes(layer.font) ? layer.font : fonts[0];
+    const legacySize = Math.min(40, 150 / Math.max(4, clean.text.length));
+    clean.fontSize = num(layer.fontSize, 1, 100, clean.textStyle === 'ring' ? Math.min(18, legacySize * 2.3) : legacySize);
+    clean.letterSpacing = num(layer.letterSpacing, -4, 18, 0);
+    clean.align = ['start','middle','end'].includes(layer.align) ? layer.align : 'middle';
+    clean.textCurve = num(layer.textCurve, -100, 100, 73);
+    clean.textRadius = num(layer.textRadius, 6, 110, 43);
+    clean.textOffset = num(layer.textOffset, 0, 100, 50);
+    clean.reverse = layer.reverse === true;
+    clean.bold = layer.bold !== false;
+  }
+  if (type === 'pattern') {
+    const mode = patterns.includes(layer.pattern?.mode) ? layer.pattern.mode : 'Horizontal';
+    count = ['Horizontal','Vertical','Diagonal'].includes(mode) ? Math.round(num(layer.pattern?.count, 1, 32, 3)) : mode === 'Quarters' ? 4 : 2;
+    clean.pattern = {mode,count,angle:num(layer.pattern?.angle,-180,180,45),width:num(layer.pattern?.width,1,95,20),
+      offset:num(layer.pattern?.offset,1,99,50),inset:num(layer.pattern?.inset,0,45,0)};
+    clean.pattern.weights = Array.from({length:count}, (_,i) => num(layer.pattern?.weights?.[i], 1, 100, 10));
+  }
+  if (type === 'repeat') {
+    clean.source = cleanLayer(layer.source,true);
+    clean.layout = repeatSettings(layer.layout);
+    count = clean.source.colors.length;
+  }
+  if (type === 'stroke') {
+    if (!Array.isArray(layer.points) || layer.points.length < 2 || layer.points.length > 2500 ||
+        layer.points.some((p) => !Array.isArray(p) || p.length !== 2)) throw new Error('This project contains an invalid brush stroke.');
+    clean.points = layer.points.map(([x,y]) => [num(x,-10000,10000,0),num(y,-10000,10000,0)]);
+    clean.brush = num(layer.brush, .1, 100, 2);
+  }
+  const vectorPalette = clean.vector ? vectorColors(clean.vector) : [];
+  clean.colors = Array.from({length:count},(_,i) => color(layer.colors?.[i], clean.source?.colors[i] || vectorPalette[i] || color(layer.colors?.[0], colors[i % colors.length])));
+  if (['linear','radial'].includes(layer.gradient?.type)) {
+    const stops = Array.isArray(layer.gradient.stops) ? layer.gradient.stops.slice(0,8) : [];
+    clean.gradient = {type:layer.gradient.type,angle:num(layer.gradient.angle,0,360,0),stops:
+      stops.map((stop) => ({color:color(stop?.color),offset:num(stop?.offset,0,100,0)})).sort((a,b) => a.offset-b.offset)};
+    if (clean.gradient.stops.length < 2) delete clean.gradient;
+  }
+  return clean;
+}
+export const isField = (layer) => fieldTypes.has(layer.type) || layer.type === 'pattern';
+export const canRepeat = (layer) => !isField(layer) && !['repeat','stroke'].includes(layer.type) && !layer.fit;
+export const normalizeLayer = (layer) => cleanLayer(layer);
 export function dimensions(doc) {
   const [rw, rh] = doc.ratio === 'custom' ? [doc.customWidth, doc.customHeight] : doc.ratio.split(':').map(Number);
   const max = doc.ratio === 'custom' ? 1200 : 900;
@@ -204,14 +293,8 @@ const polygon = (points, fill) => `<polygon points="${points}" fill="${fill}"/>`
 const rect = (x, y, width, height, fill) => `<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${fill}"/>`;
 const circle = (radius, fill) => `<circle r="${radius}" fill="${fill}"/>`;
 const path = (data, fill) => `<path d="${data}" fill="${fill}"/>`;
-function radial(count, outer, inner = outer) {
-  return Array.from({length: count * 2}, (_, i) => {
-    const angle = Math.PI * i / count - Math.PI / 2;
-    const length = i % 2 ? inner : outer;
-    return `${(Math.cos(angle) * length).toFixed(3)},${(Math.sin(angle) * length).toFixed(3)}`;
-  }).join(' ');
-}
-function fieldSVG(layer, w, h) {
+function fieldSVG(layer, w, h, outline) {
+  if (layer.type === 'pattern') return patternSVG(layer,w,h,outline);
   const [a, b] = layer.colors;
   const [, direction, count] = Object.values(fields).find(([key]) => key === layer.type);
   if (direction === 'horizontal') return layer.colors.map((fill, i) => rect(0, h * i / count, w, h / count + (i === count - 1 ? 0 : .12), fill)).join('');
@@ -227,14 +310,14 @@ function fieldSVG(layer, w, h) {
   const center = (direction === 'nordic' ? .36 : .5) * w;
   return rect(0, (h - thickness) / 2, w, thickness, a) + rect(center - thickness / 2, 0, thickness, h, a);
 }
-function objectSVG(layer, prefix) {
-  const fill = layer.colors[0];
+function objectSVG(layer, prefix, fill = layer.colors[0]) {
   const type = layer.type;
   if (type === 'circle') return circle(50, fill);
   if (type === 'rectangle') return rect(-50, -35, 100, 70, fill);
   if (type === 'triangle') return polygon('0,-50 49,38 -49,38', fill);
   if (type === 'diamond') return polygon('0,-50 43,0 0,50 -43,0', fill);
   if (type === 'hexagon') return polygon('0,-50 43,-25 43,25 0,50 -43,25 -43,-25', fill);
+  if (['star','star8','sun','crescent','cross','polygon'].includes(type) && (layer.generator || type === 'polygon')) return dynamicSVG(layer,prefix,fill);
   if (type === 'star' || type === 'star8') return polygon(radial(type === 'star' ? 5 : 8, 50, 23), fill);
   if (type === 'sun') return polygon(radial(16, 50, 36), fill);
   if (type === 'compass') return polygon(radial(4, 49, 13), fill) + `<circle r="30" fill="none" stroke="${fill}" stroke-width="3"/><circle r="6" fill="${fill}"/>`;
@@ -250,39 +333,198 @@ function objectSVG(layer, prefix) {
     const height = layer.aspect >= 1 ? 100 / layer.aspect : 100;
     return `<image x="${-width / 2}" y="${-height / 2}" width="${width}" height="${height}" href="${layer.href}"/>`;
   }
+  if (type === 'vector') {
+    const [width,height] = baseSize(layer);
+    return vectorMarkup(layer.vector,layer.colors,width,height);
+  }
+  if (type === 'stroke') return `<polyline points="${layer.points.map((p) => p.join(',')).join(' ')}" fill="none" stroke="${fill}" stroke-width="${layer.brush}" stroke-linecap="round" stroke-linejoin="round"/>`;
   const content = escapes(layer.text || '');
-  const size = Math.min(40, 150 / Math.max(4, (layer.text || '').length));
+  const size = layer.fontSize ?? Math.min(40, 150 / Math.max(4, (layer.text || '').length));
+  const styling = `fill="${fill}" font-size="${size}" font-family="${escapes(layer.font || 'Georgia')}, serif" font-weight="${layer.bold === false ? 'normal' : 'bold'}" text-anchor="${layer.align || 'middle'}" letter-spacing="${layer.letterSpacing || 0}"`;
   if (layer.textStyle === 'arched' || layer.textStyle === 'ring') {
     const track = prefix + '-' + layer.id;
-    const curve = layer.textStyle === 'ring' ? 'M0 43A43 43 0 1 1 0 -43A43 43 0 1 1 0 43' : 'M-49 22Q0 -73 49 22';
-    const pathSize = layer.textStyle === 'ring' ? Math.min(18, size * 2.3) : size;
-    return `<path id="${track}" d="${curve}" fill="none"/><text fill="${fill}" font-size="${pathSize}" font-family="Georgia, serif" font-weight="bold" text-anchor="middle"><textPath href="#${track}" startOffset="50%">${content}</textPath></text>`;
+    const r = layer.textRadius ?? 43;
+    const sweep = layer.reverse ? 0 : 1;
+    const from = layer.reverse ? 49 : -49;
+    const curve = layer.textStyle === 'ring' ? `M0 ${r}A${r} ${r} 0 1 ${sweep} 0 ${-r}A${r} ${r} 0 1 ${sweep} 0 ${r}` : `M${from} 22Q0 ${-(layer.textCurve ?? 73)} ${-from} 22`;
+    return `<path id="${track}" d="${curve}" fill="none" stroke="none"/><text ${styling}><textPath href="#${track}" startOffset="${layer.textOffset ?? 50}%">${content}</textPath></text>`;
   }
-  return `<text x="0" y="0" fill="${fill}" font-size="${size}" text-anchor="middle" dominant-baseline="central" font-family="Georgia, serif" font-weight="bold">${content}</text>`;
+  return `<text x="0" y="0" ${styling} dominant-baseline="central">${content}</text>`;
 }
-function silhouetteSVG(shape, w, h) {
-  if (shape === 'swallowtail') return polygon(`0,0 ${w},0 ${w * .76},${h / 2} ${w},${h} 0,${h}`, 'white');
-  if (shape === 'pennant') return polygon(`0,0 ${w},${h / 2} 0,${h}`, 'white');
-  if (shape === 'diamond') return polygon(`${w / 2},0 ${w},${h / 2} ${w / 2},${h} 0,${h / 2}`, 'white');
-  if (shape === 'circle') return `<ellipse cx="${w / 2}" cy="${h / 2}" rx="${w / 2}" ry="${h / 2}"/>`;
-  if (shape === 'shield') return path(`M0 0H${w}V${h * .35}Q${w} ${h * .76} ${w / 2} ${h}Q0 ${h * .76} 0 ${h * .35}Z`, 'white');
-  return rect(0, 0, w, h, 'white');
+
+function dynamicSVG(layer,prefix,fill) {
+  const settings = layer.generator || readFields({},generatorFields[layer.type]);
+  const second = layer.colors[1] ?? fill;
+  if (layer.type === 'star' || layer.type === 'star8') return polygon(radial(settings.points,50,settings.inset/2),fill);
+  if (layer.type === 'polygon') return polygon(Array.from({length:settings.sides}, (_,i) => {
+    const a = i*2*Math.PI/settings.sides-Math.PI/2;
+    return `${50*Math.cos(a)},${50*Math.sin(a)}`;
+  }).join(' '),fill);
+  if (layer.type === 'cross') {
+    const r = settings.thickness/2;
+    return path(`M${-r} -50H${r}V${-r}H50V${r}H${r}V50H${-r}V${r}H-50V${-r}H${-r}Z`,fill);
+  }
+  if (layer.type === 'crescent') {
+    const id = prefix+'-crescent';
+    const mask = `<mask id="${id}" x="-55" y="-55" width="110" height="110" maskUnits="userSpaceOnUse"><circle r="50" fill="#fff"/><circle cx="${settings.offset/2}" r="${settings.cutout/2}" fill="#000"/></mask>`;
+    return mask+`<circle r="50" fill="${fill}" mask="url(#${id})"/>`+(settings.starSize ? `<g transform="translate(${settings.starX/2} ${settings.starY/2})">${polygon(radial(5,settings.starSize/2,settings.starSize*.23),second)}</g>` : '');
+  }
+  const disc = settings.disc/2;
+  const inset = Math.min(49,disc+settings.gap/2);
+  const ray = settings.rayWidth/2 * Math.PI/settings.rays;
+  const rays = Array.from({length:settings.rays},(_,i) => {
+    const a = 360*i/settings.rays;
+    if (settings.sunrise && a > 90 && a < 270) return '';
+    const tip = settings.alternate && i%2 ? 43 : 50;
+    const breadth = Math.sin(ray)*50;
+    const shape = settings.rayShape === 'Round' ? ovalRay(inset,tip,breadth,second) : settings.rayShape === 'Rectangle' ?
+      rect(-breadth/2,-tip,breadth,tip-inset,second) : polygon(`${-breadth},${-inset} 0,${-tip} ${breadth},${-inset}`,second);
+    return `<g transform="rotate(${a})">${shape}</g>`;
+  }).join('');
+  return circle(disc,fill)+rays;
 }
-export function svg(doc, {prefix = 'flag', selected = [], guides = false, interactive = false} = {}) {
-  const [w, h] = dimensions(doc);
-  const canvas = doc.transparent ? '' : rect(0, 0, w, h, doc.background);
+
+function ovalRay(inset,tip,breadth,fill) {
+  return `<ellipse cy="${-(tip+inset)/2}" rx="${breadth/2}" ry="${(tip-inset)/2}" fill="${fill}"/>`;
+}
+
+function patternSVG(layer,w,h,outline) {
+  const {mode,angle,width,offset,inset,weights} = layer.pattern;
+  const [a,b,c,d] = layer.colors;
+  if (mode === 'Border') {
+    const short = Math.min(w,h);
+    const stroke = short*width/100;
+    const sx = Math.max(.01,1-2*short*inset/(100*w));
+    const sy = Math.max(.01,1-2*short*inset/(100*h));
+    return `<path d="${outline}" transform="translate(${w/2} ${h/2}) scale(${sx} ${sy}) translate(${-w/2} ${-h/2})" fill="none" stroke="${a}" stroke-width="${stroke*2}"/>`;
+  }
+  if (mode === 'Canton') return rect(0,0,w*offset/100,h*width/100,a);
+  if (mode === 'Chevron') return polygon(`0,0 ${w*offset/100},${h/2} 0,${h}`,a);
+  if (mode === 'Diamond') return polygon(`${w/2},0 ${w},${h/2} ${w/2},${h} 0,${h/2}`,a);
+  if (mode === 'Quarters') return [[0,0,a],[w/2,0,b],[0,h/2,c],[w/2,h/2,d]].map(([x,y,fill])=>rect(x,y,w/2,h/2,fill)).join('');
+  if (['Cross','Nordic cross','Saltire'].includes(mode)) {
+    const thick = Math.min(w,h)*width/100;
+    const center = w*(mode === 'Nordic cross' && offset === 50 ? .34 : offset/100);
+    const base = rect(0,0,w,h,b);
+    if (mode === 'Saltire') return base+`<path d="M0 0L${w} ${h} M0 ${h}L${w} 0" stroke="${a}" stroke-width="${thick}" fill="none"/>`;
+    return base+rect(0,(h-thick)/2,w,thick,a)+rect(center-thick/2,0,thick,h,a);
+  }
+  const vertical = mode === 'Vertical';
+  const diagonal = mode === 'Diagonal';
+  const side = Math.hypot(w,h);
+  const total = weights.reduce((sum,val) => sum+val,0);
+  const extent = diagonal ? side : vertical ? w : h;
+  let pos = diagonal ? (h-side)/2 : 0;
+  const strips = layer.colors.map((fill,i) => {
+    const size = extent*weights[i]/total;
+    const segment = vertical ? rect(pos,0,size+.15,h,fill) : rect(diagonal ? (w-side)/2 : 0,pos,diagonal ? side : w,size+.15,fill);
+    pos += size;
+    return segment;
+  }).join('');
+  return diagonal ? `<g transform="rotate(${angle} ${w/2} ${h/2})">${strips}</g>` : strips;
+}
+
+function gradientMarkup(gradient,id) {
+  if (!gradient) return '';
+  const stops = gradient.stops.map(({color:fill,offset})=>`<stop offset="${offset}%" stop-color="${fill}"/>`).join('');
+  return gradient.type === 'radial' ? `<radialGradient id="${id}">${stops}</radialGradient>` :
+    `<linearGradient id="${id}" gradientTransform="rotate(${gradient.angle} .5 .5)">${stops}</linearGradient>`;
+}
+
+export function baseSize(layer) {
+  if (['image','vector'].includes(layer.type)) {
+    const a = layer.aspect || 1;
+    return a >= 1 ? [100,100/a] : [100*a,100];
+  }
+  if (layer.type === 'rectangle') return [100,70];
+  if (layer.type === 'text' && layer.textStyle === 'straight') return [Math.min(900,Math.max(20,(layer.fontSize ?? 16)*(layer.text?.length ?? 1)*.57)),(layer.fontSize ?? 16)*1.25];
+  if (layer.type === 'text' && layer.textStyle === 'ring') return [Math.max(30,layer.textRadius*2+layer.fontSize),Math.max(30,layer.textRadius*2+layer.fontSize)];
+  return [100,100];
+}
+
+export function metrics(layer,w,h) {
+  const short = Math.min(w,h);
+  const x = w*(layer.x ?? 50)/100;
+  const y = h*(layer.y ?? 50)/100;
+  const scale = short*(layer.size ?? 100)/10000;
+  const sx = scale*(layer.stretchX ?? 1);
+  const sy = scale*(layer.stretchY ?? 1);
+  let [width,height] = baseSize(layer);
+  width *= sx;
+  height *= sy;
+  if (layer.type === 'repeat') {
+    const points = repeatPositions(layer.layout,w,h);
+    const size = short*layer.layout.size/100;
+    width = 2*Math.max(...points.map(([x]) => Math.abs(x)))+size;
+    height = 2*Math.max(...points.map(([,y]) => Math.abs(y)))+size;
+  }
+  if (layer.type === 'stroke') {
+    width = Math.max(...layer.points.map(([x]) => Math.abs(x)))*2*sx+layer.brush*sx;
+    height = Math.max(...layer.points.map(([,y]) => Math.abs(y)))*2*sy+layer.brush*sy;
+  }
+  if (isField(layer) || layer.fit) return {x:w/2,y:h/2,width:w,height:h,sx,sy};
+  return {x,y,width,height,sx,sy};
+}
+
+export function copiesOf(layer,w,h) {
+  const rad = layer.rotation*Math.PI/180;
+  return repeatPositions(layer.layout,w,h).map(([x,y,rotation],i) => ({
+    ...structuredClone(layer.source), id:uid(), name:layer.source.name+' '+(i+1),
+    x:layer.x+(x*Math.cos(rad)-y*Math.sin(rad))*100/w,
+    y:layer.y+(x*Math.sin(rad)+y*Math.cos(rad))*100/h,
+    size:layer.layout.size, rotation: ((rotation+layer.rotation+180)%360+360)%360-180,
+    colors:[...layer.colors], opacity:layer.opacity, gradient:layer.gradient, stroke:layer.stroke, strokeWidth:layer.strokeWidth,
+  }));
+}
+
+function outlineMarkup(layer,m,handles) {
+  if (layer.locked) handles = false;
+  const {x,y,width,height} = m;
+  const left = -width/2, top = -height/2;
+  const dots = handles ? [[left,top,'nw'],[width/2,top,'ne'],[left,height/2,'sw'],[width/2,height/2,'se'],[0,top-26,'rotate']].map(([cx,cy,name])=>
+    `<circle cx="${cx}" cy="${cy}" r="6" fill="#fff" stroke="#147bbb" stroke-width="2" vector-effect="non-scaling-stroke" data-handle="${name}" data-layer="${layer.id}"/>`).join('') : '';
+  return `<g transform="translate(${x} ${y}) rotate(${handles || !isField(layer) && !layer.fit ? layer.rotation : 0})"><rect x="${left}" y="${top}" width="${width}" height="${height}" fill="none" stroke="#13bdfa" stroke-width="1.5" stroke-dasharray="5 3" vector-effect="non-scaling-stroke" pointer-events="none"/>${handles ? `<path d="M0 ${top}v-24" stroke="#13bdfa" vector-effect="non-scaling-stroke" pointer-events="none"/>` : ''}${dots}</g>`;
+}
+
+export function svg(doc, {prefix = 'flag', selected = [], guides = false, grid = null, lines = null, interactive = false} = {}) {
+  const [w,h] = dimensions(doc);
+  const outline = silhouettePath(doc.silhouette,w,h,doc.shapeOptions || shapeDefaults);
+  const background = doc.transparent ? '' : rect(0,0,w,h,doc.background);
   const selection = [];
   const layers = doc.layers.filter((layer) => !layer.hidden).map((layer) => {
+    const key = prefix+'-'+layer.id;
     const target = interactive ? ` data-layer="${layer.id}"` : '';
-    const opacity = layer.opacity / 100;
-    if (isField(layer)) return `<g${target} opacity="${opacity}">${fieldSVG(layer, w, h)}</g>`;
-    const x = w * layer.x / 100;
-    const y = h * layer.y / 100;
-    const scale = Math.min(w, h) * layer.size / 10000;
-    const transform = `translate(${x} ${y}) rotate(${layer.rotation}) scale(${scale})`;
-    if (selected.includes(layer.id)) selection.push(`<rect x="-53" y="-53" width="106" height="106" transform="${transform}" fill="none" stroke="#fff" stroke-width="1.5" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" pointer-events="none"/>`);
-    return `<g${target} transform="${transform}" opacity="${opacity}">${interactive ? rect(-50, -50, 100, 100, 'transparent') : ''}${objectSVG(layer, prefix)}</g>`;
+    const opacity = layer.opacity/100;
+    const m = metrics(layer,w,h);
+    if (interactive && selected.includes(layer.id)) selection.push(outlineMarkup(layer,m,selected.length === 1 && !isField(layer) && !layer.fit));
+    const gradient = layer.gradient ? gradientMarkup(layer.gradient,key+'-fill') : '';
+    const fill = gradient ? `url(#${key}-fill)` : layer.colors[0];
+    const stroke = layer.strokeWidth ? ` stroke="${layer.stroke}" stroke-width="${layer.strokeWidth}" stroke-linejoin="round"` : '';
+    if (isField(layer)) {
+      const painted = gradient ? {...layer,colors:[fill,...layer.colors.slice(1)]} : layer;
+      return gradient+`<g${target} opacity="${opacity}">${fieldSVG(painted,w,h,outline)}</g>`;
+    }
+    if (layer.fit) {
+      const a = layer.aspect;
+      const width = layer.fit === 'stretch' ? w : Math.min(w,h*a);
+      const height = layer.fit === 'stretch' ? h : width/a;
+      const content = layer.type === 'image' ? `<image x="${-width/2}" y="${-height/2}" width="${width}" height="${height}" preserveAspectRatio="none" href="${layer.href}"/>` : vectorMarkup(layer.vector,layer.colors,width,height);
+      return `<g${target} transform="translate(${w/2} ${h/2})" opacity="${opacity}">${content}</g>`;
+    }
+    if (layer.type === 'repeat') {
+      const id = key+'-element';
+      const scale = Math.min(w,h)*layer.layout.size/10000;
+      const points = repeatPositions(layer.layout,w,h);
+      const content = objectSVG({...layer.source,colors:layer.colors},key,fill);
+      const instances = points.map(([x,y,a]) => `<use href="#${id}" transform="translate(${x} ${y}) rotate(${a}) scale(${scale})"/>`).join('');
+      const hit = interactive ? rect(-m.width/2,-m.height/2,m.width,m.height,'transparent') : '';
+      return gradient+`<defs><g id="${id}"${stroke}>${content}</g></defs><g${target} transform="translate(${m.x} ${m.y}) rotate(${layer.rotation})" opacity="${opacity}">${hit}${instances}</g>`;
+    }
+    const transform = `translate(${m.x} ${m.y}) rotate(${layer.rotation}) scale(${m.sx} ${m.sy})`;
+    const [bw,bh] = baseSize(layer);
+    const targetArea = interactive && layer.type !== 'stroke' ? rect(-bw/2,-bh/2,bw,bh,'transparent') : '';
+    return gradient+`<g${target} transform="${transform}" opacity="${opacity}">${targetArea}<g${stroke}>${objectSVG(layer,key,fill)}</g></g>`;
   }).join('');
-  const guidesSVG = guides ? `<path d="M${w / 2} 0V${h} M0 ${h / 2}H${w}" stroke="#fff" stroke-opacity=".8" stroke-width="1.5" stroke-dasharray="7 5" pointer-events="none"/>` : '';
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="${escapes(doc.title)}"><defs><clipPath id="${prefix}-outline">${silhouetteSVG(doc.silhouette, w, h)}</clipPath></defs><g clip-path="url(#${prefix}-outline)">${canvas}${layers}${guidesSVG}</g>${selection.join('')}</svg>`;
+  const overlays = interactive ? guidesMarkup(grid || (guides ? {...gridDefaults,visible:true,columns:2,rows:2} : null),w,h,lines) : '';
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="${escapes(doc.title)}"><defs><clipPath id="${prefix}-outline"><path d="${outline}"/></clipPath></defs><g clip-path="url(#${prefix}-outline)">${background}${layers}<g pointer-events="none">${overlays}</g></g>${selection.join('')}</svg>`;
 }

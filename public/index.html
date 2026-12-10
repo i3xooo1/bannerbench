@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Design and export your own flag with Bannerbench, an open-source flag editor.">
+  <meta name="description" content="Design and export your own flag with Glavier, an open-source flag editor.">
   <meta name="theme-color" content="#24282f">
-  <title>Bannerbench — Flag Creator</title>
+  <title>Glavier — Flag Editor</title>
   <link rel="icon" type="image/svg+xml" href="./mark.svg">
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./app.js"></script>
@@ -18,14 +18,14 @@
     <span id="save-state" role="status">Saved in this browser</span>
   </div>
   <header class="topbar">
-    <a class="brand" href="./"><img src="./mark.svg" alt="" width="48" height="48"><span>Banner<span>bench</span></span></a>
+    <a class="brand" href="./"><img src="./mark.svg" alt="" width="48" height="48"><span>Glavier<span>Flag editor</span></span></a>
     <nav class="main-nav" aria-label="Editor shortcuts">
-      <a href="#editor" aria-current="page">Flag Creator</a>
+      <a href="#editor" aria-current="page">Editor</a>
       <button type="button" data-panel="templates">Flag Templates</button>
       <button type="button" data-panel="symbols">Symbols</button>
       <button type="button" data-panel="help">How-to</button>
     </nav>
-    <a class="button button--primary source" href="https://github.com/i3xooo1/bannerbench">Source code</a>
+    <button class="button button--primary projects-button" type="button" data-panel="projects">Projects</button>
   </header>
   <div class="filebar">
     <button class="button" id="open-export" type="button"><span data-icon="download"></span>Export<span data-icon="down"></span></button>
@@ -43,12 +43,12 @@
         <button type="button" data-category="Oceania"><span data-icon="sail"></span>Oceania</button>
         <button type="button" data-category="States"><span data-icon="grid"></span>States</button>
         <button type="button" data-category="Historical"><span data-icon="folder"></span>Historical</button>
+        <button type="button" data-category="Fiction"><span data-icon="moon"></span>Fiction</button>
         <button type="button" data-category="Other"><span data-icon="flag"></span>Other</button>
       </div>
       <button class="tool" type="button" data-panel="fields" aria-controls="tool-panel"><span data-icon="flag"></span>Flags<span class="chevron" data-icon="down"></span></button>
       <button class="tool" type="button" data-panel="symbols" aria-controls="tool-panel"><span data-icon="star"></span>Symbols<span class="chevron" data-icon="down"></span></button>
       <button class="tool" type="button" data-panel="dynamic" aria-controls="tool-panel"><span data-icon="moon"></span>Dynamic<span class="chevron" data-icon="down"></span></button>
-      <a class="tool" href="https://coamaker.com/" target="_blank" rel="noopener"><span data-icon="shield"></span>CoaMaker</a>
       <button class="tool" type="button" data-panel="shape" aria-controls="tool-panel"><span data-icon="shape"></span>Shape</button>
       <button class="tool" type="button" data-panel="tools" aria-controls="tool-panel"><span data-icon="wrench"></span>Tools<span class="chevron" data-icon="down"></span></button>
       <button class="tool" type="button" data-panel="colors" aria-controls="tool-panel"><span data-icon="palette"></span>Colors</button>
@@ -63,73 +63,103 @@
             <button type="button" data-category="all" aria-pressed="false">All flags</button>
           </div>
           <div id="random-styles">
-            <nav class="resources" aria-label="Flag design resources">
-              <span>Discover more</span>
-              <button type="button" data-panel="help"><span data-icon="grid"></span>Flag design guide</button>
-              <a href="https://flag-creator.com/map-maker/" target="_blank" rel="noopener"><span data-icon="grid"></span>Map maker tool</a>
-              <a href="https://www.fotw.info/flags/" target="_blank" rel="noopener"><span data-icon="grid"></span>Vexillology resources</a>
-              <button type="button" data-category="all"><span data-icon="grid"></span>Browse flags</button>
-            </nav>
             <button class="button button--primary random-button" id="surprise" type="button"><span data-icon="shuffle"></span>Create a Random Flag</button>
             <p class="muted style-note">Draws from the ticked styles.</p>
             <div id="style-groups"></div>
           </div>
           <div id="country-templates" hidden>
             <label class="mobile-regions">Collection<select id="template-region">
-              <option value="all">All flags</option><option>Americas</option><option>Europe</option><option>Africa</option><option>Asia</option><option>Oceania</option><option>States</option><option>Historical</option><option>Other</option>
+              <option value="all">All flags</option><option>Americas</option><option>Europe</option><option>Africa</option><option>Asia</option><option>Oceania</option><option>States</option><option>Historical</option><option>Fiction</option><option>Other</option>
             </select></label>
             <label class="template-search">Find a flag<input id="template-search" type="search" autocomplete="off" placeholder="Search templates"></label>
+            <label>Use template<select id="template-mode"><option value="replace">Replace design</option><option value="overlay">Add as layers</option><option value="stretch">Fit to canvas</option></select></label>
+            <p class="panel-note" id="template-status" role="status"></p>
             <div class="tiles" id="template-grid"></div>
+            <button class="button panel-button" id="more-templates" hidden type="button">Show more</button>
           </div>
         </section>
         <section data-section="position" class="inspector-section" hidden>
           <div class="section-heading"><h2>Layers</h2><div class="mini-actions"><button class="icon-button" type="button" id="raise" data-icon="up" aria-label="Move layer up" title="Move layer up"></button><button class="icon-button" type="button" id="lower" data-icon="down" aria-label="Move layer down" title="Move layer down"></button></div></div>
+          <label class="template-search">Search layers<input id="layer-search" type="search" autocomplete="off"></label>
           <ol id="layers" class="layers"></ol>
           <div id="properties" class="properties" aria-label="Selected layer"></div>
         </section>
         <section data-section="fields" class="inspector-section" hidden>
           <h2>Flag fields</h2>
-          <div class="tiles" id="field-grid"></div>
+          <button class="button panel-button" id="add-pattern" type="button"><span data-icon="grid"></span>Pattern Maker</button>
+          <div class="tiles spaced" id="field-grid"></div>
         </section>
         <section data-section="symbols" class="inspector-section" hidden>
           <h2>Symbols</h2>
+          <label class="template-search">Search symbols<input id="symbol-search" type="search" autocomplete="off"></label>
+          <label>Category<select id="symbol-category"><option>All</option><option>Common</option><option>Animals</option><option>Plants</option><option>Objects</option><option>Regions</option></select></label>
+          <p class="panel-note" id="symbols-status" role="status"></p>
           <div class="tiles" id="symbol-grid"></div>
+          <button class="button panel-button" id="more-symbols" hidden type="button">Show more</button>
+          <button class="button panel-button" data-trigger-import type="button"><span data-icon="image"></span>Import image or SVG</button>
         </section>
         <section data-section="dynamic" class="inspector-section" hidden>
           <h2>Dynamic shapes</h2>
           <div class="tiles" id="shape-grid"></div>
+          <button id="new-star-field" class="button panel-button" type="button"><span data-icon="star"></span>Star field</button>
+          <button id="new-element-field" class="button panel-button" type="button"><span data-icon="grid"></span>Element field</button>
           <button id="add-text" class="button panel-button" type="button"><span data-icon="text"></span>Add text</button>
         </section>
         <section data-section="shape" class="inspector-section" hidden>
           <h2>Flag shape</h2>
           <div class="pair"><label>Proportions<select id="ratio"><option value="3:2">3:2</option><option value="2:1">2:1</option><option value="5:3">5:3</option><option value="4:3">4:3</option><option value="1:1">1:1</option><option value="custom">Custom</option></select></label>
-          <label>Silhouette<select id="silhouette"><option value="rectangle">Rectangle</option><option value="swallowtail">Swallowtail</option><option value="pennant">Pennant</option><option value="diamond">Diamond</option><option value="circle">Oval</option><option value="shield">Shield</option></select></label></div>
-          <div class="pair custom-ratio" id="custom-ratio" hidden><label>Width units<input id="ratio-width" type="number" min="1" max="100" value="3"></label><label>Height units<input id="ratio-height" type="number" min="1" max="100" value="2"></label></div>
+          <label>Silhouette<select id="silhouette"><option value="rectangle">Rectangle</option><option value="rounded">Rounded rectangle</option><option value="tapered">Tapered</option><option value="banner">Multi-tailed banner</option><option value="swallowtail">Swallowtail</option><option value="pennant">Pennant</option><option value="diamond">Diamond</option><option value="circle">Oval</option><option value="shield">Shield</option></select></label></div>
+          <div class="pair custom-ratio" id="custom-ratio" hidden><label>Width units<input id="ratio-width" type="number" min="1" max="2400" value="3"></label><label>Height units<input id="ratio-height" type="number" min="1" max="2400" value="2"></label></div>
+          <div id="shape-options" class="inspector-controls"></div>
           <p class="panel-note"><span id="size">900 × 600 px</span> · <span id="ratio-readout">3:2</span></p>
         </section>
         <section data-section="tools" class="inspector-section" hidden>
           <h2>Tools</h2>
           <button id="new" class="button panel-button" type="button"><span data-icon="plus"></span>New flag</button>
-          <button id="add-image" class="button panel-button" type="button"><span data-icon="image"></span>Upload image</button>
+          <button id="add-image" class="button panel-button" type="button"><span data-icon="image"></span>Import image or SVG</button>
+          <button class="button panel-button" type="button" data-panel="grid"><span data-icon="grid"></span>Canvas grid</button>
+          <button class="button panel-button" type="button" data-panel="draw"><span data-icon="edit"></span>Freehand drawing</button>
+        </section>
+        <section data-section="grid" class="inspector-section" hidden>
+          <h2>Canvas grid</h2><div id="grid-options" class="inspector-controls"></div>
+        </section>
+        <section data-section="draw" class="inspector-section" hidden>
+          <h2>Freehand drawing</h2>
+          <button class="button panel-button" id="drawing-mode" type="button" aria-pressed="false"><span data-icon="edit"></span>Draw on canvas</button>
+          <div class="pair spaced"><label>Brush size (px)<input id="brush-size" type="number" min="1" max="100" value="10"></label><label>Opacity (%)<input id="brush-opacity" type="number" min="1" max="100" value="100"></label></div>
+          <label class="swatch-row">Brush color <input id="brush-color" type="color" value="#16243e"></label>
+        </section>
+        <section data-section="projects" class="inspector-section" hidden>
+          <div class="section-heading"><h2>Projects</h2><button id="new-project" class="icon-button" type="button" data-icon="plus" aria-label="New project" title="New project"></button></div>
+          <p id="projects-status" class="panel-note" role="status"></p>
+          <div id="projects-list" class="project-list"></div>
+          <details id="project-trash" hidden><summary>Recently deleted</summary><div id="trash-list" class="project-list"></div></details>
         </section>
         <section data-section="colors" class="inspector-section" hidden>
-          <h2>Flag colors</h2>
+          <h2>Colors</h2>
+          <div id="color-selection"></div>
           <div class="swatch-row"><label for="background">Background</label><input type="color" id="background"><label class="check"><input type="checkbox" id="transparent">Transparent</label></div>
-          <div id="palette-grid" class="palette-grid" aria-label="Background colors"></div>
+          <label class="template-search spaced">Palette<select id="palette-family"></select></label>
+          <div id="palette-grid" class="palette-grid" aria-label="Palette colors"></div>
+          <div id="palette-actions" class="panel-button-row">
+            <button id="save-palette" class="button" type="button">Save document palette</button>
+            <button id="apply-palette" class="button" type="button">Preview on flag</button>
+          </div>
+          <p class="panel-note" id="palette-status" role="status"></p>
         </section>
         <section data-section="settings" class="inspector-section" hidden>
           <h2>Settings</h2>
           <label>Flag name<input id="title" maxlength="60" required></label>
-          <button class="button panel-button" id="toggle-guides" type="button" aria-pressed="false"><span data-icon="grid"></span>Canvas guides</button>
+          <button class="button panel-button" type="button" data-panel="grid"><span data-icon="grid"></span>Canvas grid</button>
         </section>
         <section data-section="help" class="inspector-section" hidden>
           <h2>How to make a flag</h2>
           <ol class="help-list">
             <li>Choose a template or create a random flag.</li>
-            <li>Add fields, shapes, symbols, or text. Select an element on the canvas to edit it in Position.</li>
+            <li>Add fields, shapes, symbols, or text. Select an element to recolor, repeat, duplicate, or delete it. Hold Shift to select several.</li>
             <li>Use Export to download an image or Save project to preserve editable layers.</li>
           </ol>
-          <p class="panel-note"><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>Z</kbd> to undo. Hold <kbd>Shift</kbd> to redo.</p>
+          <p class="panel-note"><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>Z</kbd> to undo. Hold <kbd>Shift</kbd> to redo. Use the arrow keys to nudge, Delete to remove, and Space to pan.</p>
         </section>
       </div>
     </aside>
@@ -143,10 +173,18 @@
           <button class="button" id="multi-select" type="button" aria-pressed="false"><span data-icon="select"></span>Multi-Select</button>
         </div>
       </div>
-      <div class="drawing-area"><div id="flag" aria-label="Flag preview"></div></div>
+      <div class="drawing-area" id="drawing-area" tabindex="0" aria-label="Flag preview. Use arrow keys to move the selection."><div id="flag"></div></div>
+      <div class="selection-bar" id="selection-bar" role="group" aria-label="Selection actions" hidden>
+        <button class="button" type="button" data-command="color"><span data-icon="palette"></span>Color</button>
+        <button class="button" type="button" data-command="repeat"><span data-icon="grid"></span>Repeat</button>
+        <button class="button" type="button" data-command="duplicate"><span data-icon="copy"></span>Duplicate</button>
+        <button class="button" type="button" data-command="arrange"><span data-icon="layers"></span>Arrange</button>
+        <button class="button" type="button" data-command="delete"><span data-icon="trash"></span>Delete</button>
+      </div>
       <div class="zoom-controls" aria-label="Canvas view">
         <input type="range" id="zoom" min="25" max="175" value="100" aria-label="Canvas zoom">
         <output id="zoom-value" for="zoom">100 %</output>
+        <button class="icon-button" id="fit-view" type="button" title="Fit flag to canvas" aria-label="Fit flag to canvas" data-icon="select"></button>
         <button class="icon-button" id="fullscreen" title="Toggle fullscreen" aria-label="Toggle fullscreen" data-icon="fullscreen" type="button"></button>
       </div>
       <button class="panel-toggle icon-button" id="panel-toggle" aria-label="Hide tool panel" aria-controls="tool-panel" aria-expanded="true" data-icon="right" type="button"></button>
@@ -157,12 +195,23 @@
     <div class="export-body">
       <div class="pair"><label>Format<select id="format"><option>PNG</option><option>SVG</option><option>JPG</option><option>PDF</option></select></label>
       <label>Resolution<select id="scale"><option value="1">1×</option><option value="2" selected>2×</option><option value="3">3×</option><option value="4">4×</option></select></label></div>
+      <div class="pair"><label>Width (px)<input id="export-width" type="number" min="1" max="8000"></label><label>Height (px)<input id="export-height" type="number" min="1" max="8000"></label></div>
+      <label class="check"><input id="export-transparent" type="checkbox"> Transparent PNG background</label>
+      <div id="export-preview" aria-label="Export preview"></div>
       <p id="export-size"></p>
       <button class="button button--primary" id="download" type="button"><span data-icon="download"></span> Download flag</button>
+      <div class="pair"><button class="button" id="print" type="button">Print</button><button class="button" id="share" type="button" hidden>Share file</button></div>
       <p id="export-status" role="status"></p>
     </div>
   </dialog>
-  <input id="image-input" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+  <dialog id="palette-dialog" aria-labelledby="palette-title">
+    <div class="dialog-head"><h2 id="palette-title">Preview palette</h2><button class="icon-button" data-close="palette-dialog" data-icon="close" aria-label="Close" type="button"></button></div>
+    <div class="export-body">
+      <div id="palette-preview" aria-label="Preview of the flag with the new palette"></div>
+      <button id="confirm-palette" class="button button--primary" type="button">Apply palette</button>
+    </div>
+  </dialog>
+  <input id="image-input" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg" hidden>
   <input id="project-input" type="file" accept=".json,application/json" hidden>
   <div class="toast" id="notice" role="status" hidden></div>
 </body>
