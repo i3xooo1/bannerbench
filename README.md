@@ -20,4 +20,4 @@ Open http://localhost:8000. In production, serve the contents of public/ from a 
 
 ## License
 
-Glavier source is distributed under the [MIT license](LICENSE). See [asset credits](ASSET-CREDITS.md) for the bundled flag artwork and geographic data.
+Glavier’s editor source is distributed under the [MIT license](LICENSE). See [asset credits](ASSET-CREDITS.md) for the bundled flag and symbol artwork.

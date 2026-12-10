@@ -10,7 +10,7 @@ const geometry = {
 const numeric = /^[0-9eE.,+\s-]+$/;
 const transformPattern = /^(?:(?:matrix|translate|scale|rotate|skewX|skewY)\([0-9eE.,+\s-]+\)\s*,?\s*)+$/;
 export const safeId = (value) => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(value);
-const permittedStyles = new Set(['fill','stroke','stroke-width','fill-rule','stroke-linecap','stroke-linejoin','opacity','fill-opacity','stroke-opacity']);
+const permittedStyles = new Set(['fill','stroke','stroke-width','stroke-miterlimit','fill-rule','stroke-linecap','stroke-linejoin','opacity','fill-opacity','stroke-opacity']);
 const namedColors = {black:'#000000',white:'#ffffff',red:'#ff0000',blue:'#0000ff',green:'#008000',yellow:'#ffff00',gold:'#ffd700',gray:'#808080',grey:'#808080',maroon:'#800000',navy:'#000080',purple:'#800080',orange:'#ffa500',silver:'#c0c0c0',cyan:'#00ffff',lime:'#00ff00',transparent:'none'};
 
 export function parsePaint(value) {
@@ -38,7 +38,7 @@ export function cleanVector(raw) {
       const value = part.a?.[name];
       if ((rule === true && numericText(value)) || (rule !== true && typeof value === 'string' && value.length <= 500000 && rule.test(value))) a[name] = value;
     }
-    for (const key of ['stroke-width','opacity','fill-opacity','stroke-opacity']) if (numericText(part.a?.[key],24)) a[key] = part.a[key];
+    for (const key of ['stroke-width','stroke-miterlimit','opacity','fill-opacity','stroke-opacity']) if (numericText(part.a?.[key],24)) a[key] = part.a[key];
     if (['nonzero','evenodd'].includes(part.a?.['fill-rule'])) a['fill-rule'] = part.a['fill-rule'];
     if (['butt','round','square'].includes(part.a?.['stroke-linecap'])) a['stroke-linecap'] = part.a['stroke-linecap'];
     if (['miter','round','bevel'].includes(part.a?.['stroke-linejoin'])) a['stroke-linejoin'] = part.a['stroke-linejoin'];

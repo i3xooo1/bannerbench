@@ -1,9 +1,9 @@
 import {patternPresets} from './patterns.js';
 import {colorButton, installColorPicker, syncColorButtons} from './color-picker.js';
-import {MAX_LAYERS, blank, canRepeat, clone, color, copiesOf, dimensions, escapes, field, fields, isField, metrics, normalize, normalizeLayer, num, object, openingFlag, randomFlag, randomStyles, shapes, svg, symbols, templateRegions, templates, uid} from './flags.js';
+import {MAX_LAYERS, blank, canRepeat, clone, color, copiesOf, dimensions, escapes, field, fields, isField, metrics, normalize, normalizeLayer, num, object, openingFlag, randomFlag, randomStyles, shapes, svg, templateRegions, templates, uid} from './flags.js';
 import {generatorFields, gridDefaults, readFields, repeatSettings, shapeDefaults} from './artwork.js';
 import {parsePaint, readSvg} from './vector.js';
-import {artFor, flagCatalog, importedVector, originalSymbols, outlineSymbol, regionCatalog, symbolCatalog} from './library.js';
+import {artFor, flagCatalog, importedVector, symbolCatalog} from './library.js';
 import {checkInput, colorPanel, dimensionEdit, numberInput, propertiesMarkup} from './inspector.js';
 import {makeProject, openLibrary, projectList, restoreProject, setActive, writeProject} from './projects.js';
 import {downloadBlob, fileStem, setupExport} from './export.js';
@@ -973,7 +973,7 @@ const tile=(name,mark,action,caption=name)=>{
   button.className='tile';
   button.title=name;
   button.setAttribute('aria-label',name);
-  button.innerHTML=`<span class="sample" aria-hidden="true">${mark}</span><span class="tile-label">${escapes(caption)}</span>`;
+  button.innerHTML=`<span class="sample" aria-hidden="true">${mark}</span>${caption===null?'':`<span class="tile-label">${escapes(caption)}</span>`}`;
   button.addEventListener('click',action);
   return button;
 };
@@ -1113,58 +1113,64 @@ function addSymbol(layer) {
     if (mobile.matches) showPanel(activePanel,false);
   }
 }
-const common=Object.entries(symbols).map(([name,type])=>({name,category:'Common',type}));
-const localIcons=[...common,...originalSymbols];
-const localNames=new Set(localIcons.map(({name})=>name.toLowerCase()));
-const swatchVariations=['#e4c472','#b7cced','#d47770','#86b9a8','#efdfbd','#a5a6e3'];
 let libraryEntries=null;
-let regionEntries=null;
-let regionLimit=80;
+let symbolLimit=80;
 let symbolGeneration=0;
+function catalogSymbolTile({id,name}) {
+  const preview=new Image();
+  preview.alt='';
+  preview.loading='lazy';
+  preview.decoding='async';
+  const path=`./assets/symbols/${id}.svg`;
+  const button=tile(name,'',async ()=>{
+    if (button.hasAttribute('aria-busy')) return;
+    button.setAttribute('aria-busy','true');
+    const projectId=currentProject?.id;
+    const fieldSource=replacingSource;
+    const creatingField=newField;
+    try {
+      const response=await fetch(path);
+      if (!response.ok) throw new Error('Unable to load symbol artwork.');
+      const vector=readSvg(await response.text());
+      if (currentProject?.id===projectId && replacingSource===fieldSource && newField===creatingField) {
+        addSymbol({...importedVector(name,vector),size:34});
+      }
+    } catch {
+      notify('This symbol could not be loaded. Try again.');
+    } finally {
+      button.removeAttribute('aria-busy');
+    }
+  },null);
+  preview.src=path;
+  button.querySelector('.sample').append(preview);
+  return button;
+}
 async function renderSymbols() {
   const generation=++symbolGeneration;
   const query=$('symbol-search').value.trim().toLowerCase();
   const category=$('symbol-category').value;
   const status=$('symbols-status');
-  const includeRegions=category==='Regions' || category==='All' && query.length>=2;
-  let error='';
-  if (!libraryEntries && category!=='Common' && category!=='Regions') {
+  const list=$('symbol-grid');
+  if (!libraryEntries) {
     status.textContent='Loading symbols…';
     try {
-      const icons=await symbolCatalog();
-      const claimed=new Set(localNames);
-      libraryEntries=icons.map((item)=>{
-        const name=claimed.has(item.name.toLowerCase())?item.name+(item.source==='fa'?' (solid)':' (silhouette)'):item.name;
-        claimed.add(name.toLowerCase());
-        return {...item,name};
-      });
-      const authors=[...new Set(icons.map(({credit})=>credit))].sort();
-      $('symbol-credits').textContent='Game Icons by '+authors.filter((name)=>name!=='Font Awesome').join(', ')+' (CC BY 3.0). Font Awesome icons (CC BY 4.0). Geographic silhouettes from Natural Earth.';
-    } catch {error='The full symbol catalog could not load. Showing built-in symbols.';}
-  }
-  if (includeRegions && !regionEntries) {
-    if (generation===symbolGeneration) status.textContent='Loading silhouettes…';
-    try {regionEntries=(await regionCatalog()).map(([name,d])=>({name,category:'Regions',d}));}
-    catch {error='Silhouettes could not load. Try again.';}
+      libraryEntries=(await symbolCatalog()).map((item)=>({...item,search:[item.name,item.category,item.keywords].join(' ').toLowerCase()}));
+    } catch {
+      if (generation===symbolGeneration) status.textContent='The symbol library could not load. Reopen Symbols to try again.';
+      return;
+    }
   }
   if (generation!==symbolGeneration) return;
-  const search=(item)=>(item.name+' '+item.category+' '+(item.slug || '')).toLowerCase().includes(query);
-  const all=[...localIcons,...(libraryEntries||[]),...(includeRegions?(regionEntries||[]):[])].filter((item)=>
-    (category==='All'||item.category===category)&&search(item));
-  const list=$('symbol-grid');
-  list.replaceChildren();
-  for (const [i,item] of all.slice(0,regionLimit).entries()) {
-    const build=(paint='#fff1dc')=>item.type?generated(item.name,item.type,paint):outlineSymbol(item.name,item.d || item,paint);
-    const color=swatchVariations[(i+(category==='Plants'?3:0))%swatchVariations.length];
-    const mark=svg({...blank(),ratio:'1:1',transparent:true,layers:[{...build(color),size:78}]},{prefix:'emblem-'+i});
-    list.append(tile(item.name,mark,()=>addSymbol(build(initialPaint()))));
-  }
-  status.textContent=error || (all.length?all.length+' symbols':'No matching symbols.');
-  $('more-symbols').hidden=regionLimit>=all.length;
+  const terms=query.split(/\s+/).filter(Boolean);
+  const matches=libraryEntries.filter((item)=>(category==='All'||item.category===category) && terms.every((term)=>item.search.includes(term)));
+  list.replaceChildren(...matches.slice(0,symbolLimit).map(catalogSymbolTile));
+  if (!matches.length) status.textContent='No matching symbols.';
+  else status.textContent=matches.length===1?'1 symbol':matches.length+' symbols';
+  $('more-symbols').hidden=symbolLimit>=matches.length;
 }
-$('symbol-search').addEventListener('input',()=>{regionLimit=80;renderSymbols();});
-$('symbol-category').addEventListener('change',()=>{regionLimit=80;renderSymbols();});
-$('more-symbols').addEventListener('click',()=>{regionLimit+=80;renderSymbols();});
+$('symbol-search').addEventListener('input',()=>{symbolLimit=80;renderSymbols();});
+$('symbol-category').addEventListener('change',()=>{symbolLimit=80;renderSymbols();});
+$('more-symbols').addEventListener('click',()=>{symbolLimit+=80;renderSymbols();});
 const nativePatterns=Object.keys(fields).filter((name)=>!patternPresets.some((preset)=>preset.name.toLowerCase()===name.toLowerCase()))
   .map((name)=>({name,category:'Basic fields',legacy:true}));
 const allPatterns=[...patternPresets,...nativePatterns];
